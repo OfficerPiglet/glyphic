@@ -1,0 +1,4 @@
+*.IBtext
+*.IBtypeface
+Typefaces/
+.claude/

@@ -1,0 +1,2040 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Image Based Text Generator</title>
+<style>
+:root{
+  /* Palette: coffee brown, deep ocean blue, sky blue, forest green */
+  --coffee:#3B2A23; --coffee-deep:#2C201A; --coffee-raised:#4A372E; --coffee-field:#271C17; --coffee-line:#5E4A40;
+  --ocean:#1F4E79; --sky:#8CC3E6; --forest:#2F6B45; --cream:#F4EEE6; --sand:#CDBFB1;
+  --bg:var(--coffee); --panel:var(--coffee); --panel2:var(--coffee-raised); --line:var(--coffee-line); --text:var(--cream); --muted:var(--sand);
+  --accent:var(--sky); --primary:var(--forest); --primary-ink:var(--cream); --select:var(--ocean); --danger:#E39A8A; --warn:var(--sky);
+  --stage:var(--coffee-deep); --field:var(--coffee-field);
+}
+*{box-sizing:border-box}
+[hidden]{display:none !important}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:13px/1.4 system-ui,"Segoe UI",Roboto,sans-serif;overflow:hidden}
+button,select,input,textarea{font:inherit;color:inherit}
+button{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:5px 10px;cursor:pointer;white-space:nowrap}
+button:hover{border-color:var(--accent)}
+button:disabled{opacity:.45;cursor:default;border-color:var(--line)}
+button.primary{background:var(--primary);color:var(--primary-ink);border-color:var(--primary);font-weight:600}
+button.primary:hover{border-color:var(--sky)}
+button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid var(--sky);outline-offset:1px}
+button.danger:hover{border-color:var(--danger);color:var(--danger)}
+button.small{padding:2px 7px;font-size:12px}
+input[type=number],input[type=text],select,textarea{background:var(--field);border:1px solid var(--line);border-radius:5px;padding:4px 6px}
+input[type=number]{width:72px}
+input[type=range]{accent-color:var(--accent);min-width:0}
+input[type=color]{width:42px;height:28px;padding:0 2px;background:var(--field);border:1px solid var(--line);border-radius:5px}
+textarea{width:100%;resize:vertical}
+#app{display:grid;grid-template-rows:auto 1fr;grid-template-columns:1fr 310px;height:100vh}
+header{grid-column:1/3;display:flex;align-items:center;gap:6px;padding:7px 12px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+header h1{font-size:15px;margin:0 10px 0 0;white-space:nowrap;font-weight:700}
+header h1 span{color:var(--accent)}
+.sep{width:1px;height:22px;background:var(--line);margin:0 4px}
+.grow{flex:1}
+.badge{display:inline-block;background:var(--field);border-radius:9px;padding:0 6px;margin-left:5px;font-size:11px;color:var(--muted)}
+#stageWrap{position:relative;overflow:hidden;background:var(--stage)}
+#stage{position:absolute;inset:0;width:100%;height:100%;touch-action:none;display:block}
+#loading{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);background:rgba(59,42,35,.96);border:1px solid var(--sky);padding:12px 18px;border-radius:10px;color:var(--text);font-size:14px;pointer-events:none;z-index:2}
+#folderPrompt{position:absolute;left:50%;top:56px;transform:translateX(-50%);z-index:2;border-color:var(--accent)}
+#hint{position:absolute;left:50%;top:14px;transform:translateX(-50%);background:rgba(59,42,35,.94);border:1px solid var(--line);padding:7px 12px;border-radius:8px;color:var(--muted);pointer-events:none;max-width:90%;text-align:center}
+#zoomLbl{position:absolute;right:10px;bottom:8px;color:var(--muted);font-size:12px;pointer-events:none}
+aside{background:var(--panel);border-left:1px solid var(--line);overflow-y:auto;overflow-x:hidden;padding:10px 12px 40px}
+aside h3,.modal h3{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--sky);margin:16px 0 6px;font-weight:600}
+aside h3:first-child{margin-top:4px}
+.row{display:grid;grid-template-columns:92px minmax(0,1fr);align-items:center;gap:6px;margin:5px 0}
+.row>label{color:var(--muted);font-size:12px}
+.row>select,.row>input[type=text]{width:100%;min-width:0}
+.gright,.gleft{min-width:0}
+.pair{display:flex;gap:6px;align-items:center}
+.pair input[type=range]{flex:1;width:0}
+.pair input[type=number]{width:64px;flex:none}
+.layers{display:flex;flex-direction:column;gap:3px}
+.layer{display:flex;gap:6px;align-items:center;padding:4px 7px;border-radius:5px;background:var(--panel2);cursor:pointer;border:1px solid transparent;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.layer.sel{border-color:var(--sky);background:var(--select)}
+.layer .t{color:var(--muted);font-size:11px;width:40px;flex:none}
+.btns{display:flex;flex-wrap:wrap;gap:5px}
+.note{color:var(--muted);font-size:12px;margin:4px 0}
+.kstrip{display:flex;flex-wrap:wrap;gap:2px;margin:4px 0}
+.kstrip button{padding:1px 0;min-width:20px;font-size:13px;border-radius:4px}
+.kstrip button.k{border-color:var(--warn)}
+.kstrip button.on{background:var(--select);color:var(--cream);border-color:var(--sky)}
+/* modals */
+.modal-back{position:fixed;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;z-index:10}
+.modal-back[hidden]{display:none}
+.modal{background:var(--panel);border:1px solid var(--line);border-radius:10px;width:min(460px,96vw);max-height:94vh;display:flex;flex-direction:column;box-shadow:0 20px 60px rgba(0,0,0,.5)}
+.modal.wide{width:min(1180px,97vw);height:92vh}
+.mhead{display:flex;align-items:center;gap:8px;padding:10px 14px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.mhead h2{margin:0;font-size:15px}
+.mbody{padding:12px 14px;overflow:auto}
+.gl{display:grid;grid-template-columns:1fr 330px;gap:14px;flex:1;min-height:0;padding:0}
+.gleft{overflow:auto;padding:12px 14px}
+.gright{overflow:auto;padding:4px 14px 14px;border-left:1px solid var(--line)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(64px,1fr));gap:6px}
+.tile{position:relative;aspect-ratio:1/1.15;background:var(--panel2);border:1px solid var(--line);border-radius:6px;display:flex;flex-direction:column;align-items:center;justify-content:center;cursor:pointer;user-select:none}
+.tile canvas{width:52px;height:52px}
+.tile .ch{position:absolute;left:4px;top:2px;font-size:11px;color:var(--muted);font-weight:600}
+.tile.empty{border-style:dashed;border-color:var(--coffee-line);background:var(--coffee-field)}
+.tile.empty .big{font-size:22px;color:#8A766A}
+.tile.sel{outline:2px solid var(--sky);background:var(--select)}
+.tile .altc{position:absolute;right:4px;top:2px;font-size:10px;color:var(--cream);background:var(--forest);border-radius:7px;padding:0 4px;font-weight:700}
+.tile.over{outline:2px dashed var(--accent)}
+.tray{display:flex;flex-wrap:wrap;gap:6px;min-height:70px;padding:6px;border:1px dashed var(--line);border-radius:6px}
+.tray .ti{width:74px;background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:3px;text-align:center;font-size:10px;color:var(--muted);cursor:grab;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.tray .ti img{width:64px;height:52px;object-fit:contain;display:block;margin:auto}
+.guide{background:var(--coffee-field);border:1px solid var(--line);border-radius:6px;padding:6px 10px;margin-bottom:10px}
+.guide summary{cursor:pointer;color:var(--accent)}
+.guide code{background:var(--coffee-deep);color:var(--sky);padding:0 4px;border-radius:3px}
+.checker{background-color:#2a2f38;background-image:linear-gradient(45deg,#333944 25%,transparent 25%),linear-gradient(-45deg,#333944 25%,transparent 25%),linear-gradient(45deg,transparent 75%,#333944 75%),linear-gradient(-45deg,transparent 75%,#333944 75%);background-size:14px 14px;background-position:0 0,0 7px,7px -7px,-7px 0}
+#gPreview{width:100%;height:110px;border-radius:6px;display:block}
+#gBig{width:100%;height:150px;border-radius:6px;display:block}
+#toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:var(--ocean);color:var(--cream);border:1px solid var(--sky);padding:8px 14px;border-radius:8px;z-index:20;opacity:0;transition:opacity .2s;pointer-events:none}
+#toast.show{opacity:1}
+#dropOverlay{position:fixed;inset:0;background:rgba(140,195,230,.14);border:3px dashed var(--sky);z-index:30;display:none;align-items:center;justify-content:center;font-size:20px;pointer-events:none}
+#dropOverlay.on{display:flex}
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <h1>Image Based <span>Text Generator</span></h1>
+    <button id="pNew" title="Start a new project">New</button>
+    <button id="pOpen" title="Open a .IBtext project (Ctrl+O)">Open…</button>
+    <button id="pSave" title="Save this project (Ctrl+S)">Save</button>
+    <button id="pSaveAs" title="Save this project as a new .IBtext file (Ctrl+Shift+S)">Save as…</button>
+    <span class="note" id="projName" style="margin:0 6px;max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span>
+    <span class="note" id="unsavedNote" hidden style="color:var(--warn);max-width:320px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span>
+    <div class="sep"></div>
+    <button id="bGlyphs" title="Your typefaces and their letter images">Typefaces<span class="badge" id="glyphBadge">0</span></button>
+    <button id="bCanvas" title="Canvas size and background image">Canvas</button>
+    <div class="sep"></div>
+    <button id="addBox" title="Text box">+ Text box</button>
+    <button id="addArc" title="Text on an arc / circle">+ Arc</button>
+    <button id="addLine" title="Text on an angled line">+ Line</button>
+    <button id="addSpline" title="Text on a curve">+ Spline</button>
+    <div class="sep"></div>
+    <button id="bUndo" title="Undo (Ctrl+Z)">↶</button>
+    <button id="bRedo" title="Redo (Ctrl+Y)">↷</button>
+    <button id="bFit" title="Fit canvas in view">Fit</button>
+    <div class="grow"></div>
+    <select id="exportScale" title="Export scale"><option value="1">1×</option><option value="2">2×</option><option value="4">4×</option></select>
+    <button id="bExport" class="primary">Export PNG</button>
+  </header>
+  <div id="stageWrap">
+    <canvas id="stage"></canvas>
+    <div id="hint" hidden></div>
+    <div id="loading" hidden></div>
+    <button id="folderPrompt" hidden></button>
+    <div id="zoomLbl"></div>
+  </div>
+  <aside id="panel"></aside>
+</div>
+
+<!-- Glyph manager -->
+<div class="modal-back" id="glyphModal" hidden>
+  <div class="modal wide">
+    <div class="mhead">
+      <h2>Typeface</h2>
+      <select id="tfSelect" title="Typeface to edit (new text uses this one)" style="min-width:180px;font-weight:600"></select>
+      <button id="tfNew" title="Start a new, empty typeface">New</button>
+      <button id="tfRename">Rename</button>
+      <button id="tfDelete" class="danger">Delete</button>
+      <span class="sep"></span>
+      <button id="tfSave" title="Save your changes to this typeface (to its .IBtypeface file)">Save typeface</button>
+      <button id="tfSaveAs" title="Save your changes as a new typeface with a new name">Save typeface as…</button>
+      <button id="tfRevert" title="Throw away unsaved changes to this typeface">Revert</button>
+      <button id="tfImport" title="Open a .IBtypeface file into your library">Open typeface…</button>
+      <span class="sep"></span>
+      <span class="note" id="tfFolderInfo"></span>
+      <button id="tfFolderBtn" title="Pick the folder that holds your .IBtypeface files. They load automatically every time the app opens, and Save typeface saves into it.">Link folder…</button>
+      <button id="tfFolderSync" hidden title="Load new or changed typeface files from the folder">Reload folder</button>
+    </div>
+    <div class="mhead" style="padding-top:6px">
+      <span class="note" id="glyphCount"></span>
+      <div class="grow"></div>
+      <button id="gImport" class="primary">Import images…</button>
+      <button id="gAddSlot">+ Add character</button>
+      <button id="gAddLig">+ Add ligature</button>
+      <button id="gClear" class="danger">Clear all</button>
+      <button data-close>Done</button>
+    </div>
+    <div class="gl">
+      <div class="gleft">
+        <div id="tfLinkBar" class="guide" hidden style="border-color:var(--sky);display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span class="note" style="flex:1;min-width:220px;color:var(--text)"></span><button class="primary"></button></div>
+        <details class="guide">
+          <summary>File naming guide (files are matched to letters automatically)</summary>
+          <p class="note">Capitals: <code>A_upper.png</code>, <code>upper_A.png</code>, <code>capital-A.png</code>, <code>A_cap.png</code><br>
+          Lowercase: <code>a_lower.png</code>, <code>lower_a.png</code>, <code>small-a.png</code><br>
+          Extras: <code>0.png</code>…<code>9.png</code>, or names like <code>period</code>, <code>comma</code>, <code>exclaim</code>, <code>question</code>, <code>apostrophe</code>, <code>quote</code>, <code>ampersand</code>, <code>hyphen</code>, <code>colon</code>, <code>at</code>, <code>hash</code>, <code>dollar</code>, <code>percent</code>, <code>plus</code>, <code>slash</code><br>
+          Ligatures (one image for several letters, e.g. "tt"): <code>lig_tt_lower.png</code>, <code>lig_TT_upper.png</code>, <code>ligature-Th.png</code>. Ligatures are case sensitive, so tt, TT and Tt are separate.<br>
+          Alternates (extra versions of a character): add <code>alt</code>, <code>alt2</code>, <code>alt3</code>… or a number, e.g. <code>A_upper_alt2.png</code>, <code>a_lower_2.png</code>, <code>lig_tt_lower_alt.png</code>. The file without a number is the standard version that appears when you type.<br>
+          Other words in the name are ignored (<code>myfont_A_upper.png</code> works). A letter alone (<code>A.png</code>) also works, but Windows can't keep <code>A.png</code> and <code>a.png</code> in the same folder, so add upper/lower.<br>
+          Anything that doesn't match lands in <b>Unassigned</b> below. Drag it onto a tile. You can also drop a file straight onto a tile, click an empty tile to choose a file, or drag one tile onto another to swap them.</p>
+        </details>
+        <div id="glyphGrid" class="grid"></div>
+        <h3>Unassigned <span class="note">(drag onto a tile)</span></h3>
+        <div id="tray" class="tray"></div>
+      </div>
+      <div class="gright">
+        <h3>Selected glyph</h3>
+        <div id="gEdit"><p class="note">Click a tile to adjust it.</p></div>
+        <h3>Normalizing</h3>
+        <p class="note">Each image is cropped to its edges and scaled evenly (never stretched) to the same height.</p>
+        <div class="row"><label>Letter heights</label><select id="sSizeMode">
+          <option value="auto">Auto by letter shape (recommended)</option>
+          <option value="original">Keep original image sizes</option>
+          <option value="same">All the same height</option></select></div>
+        <p class="note" id="sSizeNote"></p>
+        <div class="row"><label>x-height <span class="note">(a e o)</span></label><div class="pair"><input type="range" id="sXh" min="0.35" max="0.95" step="0.01"><input type="number" id="sXhN" step="0.01"></div></div>
+        <div class="row"><label>Ascenders <span class="note">(b d f h)</span></label><div class="pair"><input type="range" id="sAsc" min="0.8" max="1.3" step="0.01"><input type="number" id="sAscN" step="0.01"></div></div>
+        <div class="row"><label>Descenders <span class="note">(g p y)</span></label><div class="pair"><input type="range" id="sDesc" min="0" max="0.6" step="0.01"><input type="number" id="sDescN" step="0.01"></div></div>
+        <h3>Background removal on import</h3>
+        <div class="row"><label>When</label><select id="sBgMode"><option value="auto">Only if image has no transparency</option><option value="on">Always</option><option value="off">Never</option></select></div>
+        <div class="row"><label>Method</label><select id="sKey"><option value="flood">From the edges inward (keeps white highlights)</option><option value="global">Every matching pixel (also clears holes like in "o")</option></select></div>
+        <div class="row"><label>Tolerance</label><div class="pair"><input type="range" id="sTol" min="0" max="160" step="1"><input type="number" id="sTolN" step="1"></div></div>
+        <h3>Kerning pairs</h3>
+        <p class="note">One pair per line, in em (1 = letter height). E.g. <code>AV -0.08</code></p>
+        <textarea id="sKern" rows="4" spellcheck="false"></textarea>
+        <h3>Preview</h3>
+        <input type="text" id="gPrevText" value="Hello World" style="width:100%;margin-bottom:6px">
+        <canvas id="gPreview" class="checker"></canvas>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Canvas settings -->
+<div class="modal-back" id="canvasModal" hidden>
+  <div class="modal">
+    <div class="mhead"><h2>Canvas</h2><div class="grow"></div><button data-close>Done</button></div>
+    <div class="mbody">
+      <div class="row"><label>Preset</label><select id="cPreset">
+        <option value="">Custom…</option>
+        <option value="1080x1080">1080 × 1080 square</option>
+        <option value="1920x1080">1920 × 1080 landscape</option>
+        <option value="1080x1920">1080 × 1920 portrait</option>
+        <option value="3000x3000">3000 × 3000 large square</option>
+        <option value="2480x3508">2480 × 3508 A4 @ 300 dpi</option>
+        <option value="3300x2550">3300 × 2550 Letter landscape @ 300 dpi</option>
+      </select></div>
+      <div class="row"><label>Size (px)</label><div class="pair"><input type="number" id="cW" min="16" max="16000"> × <input type="number" id="cH" min="16" max="16000"></div></div>
+      <h3>Background</h3>
+      <p class="note">Backgrounds are only shown while you work. Exports are always transparent.</p>
+      <div class="row"><label>Fill</label><select id="cFill"></select></div>
+      <h3>Or a background image (layout guide)</h3>
+      <p class="note">Shown on top of the fill. Importing one sets the canvas to its size.</p>
+      <div class="btns"><button id="cBgImport">Import background…</button><button id="cBgFit">Set canvas to background size</button><button id="cBgClear" class="danger">Remove</button></div>
+      <p class="note" id="cBgName"></p>
+      <div class="row"><label>Opacity</label><div class="pair"><input type="range" id="cBgOp" min="0" max="1" step="0.01"></div></div>
+      <div class="row"><label>Show</label><input type="checkbox" id="cBgShow"></div>
+    </div>
+  </div>
+</div>
+
+<div id="toast"></div>
+<div id="dropOverlay">Drop letter images to import them as glyphs</div>
+
+<script>
+(() => {
+'use strict';
+
+/* ================= utilities ================= */
+const $ = s => document.querySelector(s);
+function el(tag, attrs = {}, ...kids) {
+  const e = document.createElement(tag);
+  for (const k in attrs) {
+    const v = attrs[k];
+    if (k === 'class') e.className = v;
+    else if (k === 'style') e.style.cssText = v;
+    else if (k.startsWith('on') && typeof v === 'function') e.addEventListener(k.slice(2), v);
+    else if (v !== false && v != null) e.setAttribute(k, v === true ? '' : v);
+  }
+  for (const c of kids.flat()) if (c != null && c !== false) e.append(c.nodeType ? c : document.createTextNode(c));
+  return e;
+}
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const DEG = Math.PI / 180;
+const MAX_GLYPH_H = 1200;
+const cssVar = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const PAL = { ocean: cssVar('--ocean'), sky: cssVar('--sky'), cream: cssVar('--cream'), stage: cssVar('--coffee-deep') };
+// canvas overlay colour that reads well on the current canvas background (ocean on light, sky on dark)
+const onCanvas = () => (Scene.bg.fill === 'dark' ? PAL.sky : PAL.ocean);
+const clone = o => JSON.parse(JSON.stringify(o));
+const isLowerCh = ch => ch !== ch.toUpperCase() && ch === ch.toLowerCase();
+const uid = () => Math.random().toString(36).slice(2, 10);
+function debounce(fn, ms) { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; }
+let toastT;
+function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 2600); }
+function pickFiles(multiple, accept = 'image/*') {
+  return new Promise(res => {
+    const i = el('input', { type: 'file', accept, multiple: multiple || false, style: 'display:none' });
+    i.addEventListener('change', () => { res([...i.files]); i.remove(); });
+    document.body.append(i); i.click();
+  });
+}
+function hexRgb(h) { h = h.replace('#', ''); if (h.length === 3) h = h.split('').map(c => c + c).join(''); const n = parseInt(h, 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; }
+function loadImage(blob) {
+  return new Promise((res, rej) => {
+    const u = URL.createObjectURL(blob); const i = new Image();
+    i.onload = () => { res(i); setTimeout(() => URL.revokeObjectURL(u), 0); };
+    i.onerror = () => { URL.revokeObjectURL(u); rej(new Error('Could not read image')); };
+    i.src = u;
+  });
+}
+
+/* ================= storage (IndexedDB) ================= */
+const DB = {
+  db: null,
+  async open() {
+    if (this.db) return this.db;
+    this.db = await new Promise((res, rej) => {
+      const r = indexedDB.open('image-based-text-generator', 1);
+      r.onupgradeneeded = () => r.result.createObjectStore('kv');
+      r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+    });
+    return this.db;
+  },
+  async get(k) {
+    try { const db = await this.open(); return await new Promise((res, rej) => { const r = db.transaction('kv').objectStore('kv').get(k); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); }
+    catch (e) { console.warn('Storage read failed', e); return undefined; }
+  },
+  async set(k, v) {
+    try { const db = await this.open(); await new Promise((res, rej) => { const t = db.transaction('kv', 'readwrite'); t.objectStore('kv').put(v, k); t.oncomplete = res; t.onerror = () => rej(t.error); }); }
+    catch (e) { console.warn('Storage write failed', e); }
+  },
+  async keys() {
+    try { const db = await this.open(); return await new Promise((res, rej) => { const r = db.transaction('kv').objectStore('kv').getAllKeys(); r.onsuccess = () => res(r.result.map(String)); r.onerror = () => rej(r.error); }); }
+    catch (e) { console.warn('Storage read failed', e); return []; }
+  },
+  async del(k) {
+    try { const db = await this.open(); await new Promise((res, rej) => { const t = db.transaction('kv', 'readwrite'); t.objectStore('kv').delete(k); t.oncomplete = res; t.onerror = () => rej(t.error); }); }
+    catch (e) { console.warn('Storage delete failed', e); }
+  }
+};
+
+/* ================= glyph store ================= */
+const UPPER = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', LOWER = UPPER.toLowerCase();
+// order of extra slots: numbers, then symbols, then ligatures (capitals first, then A–Z)
+const SYMBOL_ORDER = '.,:;!?\'"‘’“”`-–—_()[]{}/\\|&@#$%^*+=<>~°♥';
+function slotOrder(a, b) {
+  const rank = s => s.length > 1 ? 3 : /\d/.test(s) ? 1 : 2;
+  const ra = rank(a), rb = rank(b);
+  if (ra !== rb) return ra - rb;
+  if (ra === 2) { const ia = SYMBOL_ORDER.indexOf(a), ib = SYMBOL_ORDER.indexOf(b);
+    return (ia < 0 ? 999 + a.codePointAt(0) : ia) - (ib < 0 ? 999 + b.codePointAt(0) : ib); }
+  if (ra === 3) { const ca = a === a.toUpperCase() ? 0 : a[0] === a[0].toUpperCase() ? 1 : 2, cb = b === b.toUpperCase() ? 0 : b[0] === b[0].toUpperCase() ? 1 : 2;
+    if (ca !== cb) return ca - cb; }
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+// A typeface = one complete set of glyph images plus its settings. G is the typeface open in the Typefaces window.
+function newTypeface(id, name) {
+  return {
+    id, name,
+    settings: { sizeMode: 'auto', xh: 0.68, asc: 1.0, desc: 0.28, bgMode: 'auto', keyMethod: 'flood', tol: 40, kernText: '' },
+    kern: {}, extras: [], glyphs: {}, alts: {}, tray: [], version: 0,
+    slots() { return [...UPPER, ...LOWER, ...[...this.extras].sort(slotOrder)]; },
+    count() { return Object.keys(this.glyphs).length; }
+  };
+}
+let G = newTypeface('_boot', 'Typeface');
+const TF = new Map();                       // loaded typefaces by id
+const Library = { list: [] };               // [{ id, name }] in the order shown
+const tfLoading = {};
+// the typeface a text object uses (falls back to the open one while its own is still loading)
+function tfFor(o) {
+  const id = o && o.typeface;
+  if (!id || id === G.id) return G;
+  const t = TF.get(id); if (t) return t;
+  if (Library.list.some(x => x.id === id)) ensureLoaded(id);
+  return G;
+}
+
+const NAMED = { period:'.', dot:'.', fullstop:'.', comma:',', exclaim:'!', exclamation:'!', bang:'!', question:'?', questionmark:'?', qmark:'?',
+  apostrophe:"'", apos:"'", quote:'"', dquote:'"', quotation:'"', ampersand:'&', amp:'&', hyphen:'-', dash:'-', minus:'-',
+  colon:':', semicolon:';', at:'@', hash:'#', pound:'#', dollar:'$', percent:'%', plus:'+', equals:'=', equal:'=', slash:'/',
+  backslash:'\\', lparen:'(', rparen:')', openparen:'(', closeparen:')', asterisk:'*', star:'*', underscore:'_', tilde:'~',
+  heart:'♥', zero:'0', one:'1', two:'2', three:'3', four:'4', five:'5', six:'6', seven:'7', eight:'8', nine:'9' };
+const UPW = new Set(['upper','uppercase','cap','caps','capital','uc','big','majuscule']);
+const LOW = new Set(['lower','lowercase','small','lc','little','minuscule']);
+const LIGW = new Set(['lig','liga','ligature']);
+// ligatures = glyph keys longer than one character, longest first
+function ligList(T = G) {
+  if (T._ligV !== T.version) { T._ligs = Object.keys(T.glyphs).filter(k => k.length > 1).sort((a, b) => b.length - a.length); T._ligV = T.version; }
+  return T._ligs;
+}
+// split a string into layout units (single characters or ligatures)
+function units(str, start, o, ignoreOff) {
+  const T = tfFor(o);
+  const ligs = o.ligatures === false ? [] : ligList(T), out = [], off = ignoreOff ? {} : (o.ligOff || {});
+  for (let k = 0; k < str.length;) {
+    let u = null;
+    if (!off[start + k]) for (const L of ligs) if (str.startsWith(L, k)) { u = L; break; }
+    if (!u) u = str[k];
+    const n = (T.alts[u] || []).length, v = (o.alt && o.alt[start + k]) || 0;
+    out.push({ s: u, v: v <= n ? v : 0, idx: start + k, end: start + k + u.length - 1 }); k += u.length;
+  }
+  return out;
+}
+// glyph variants: 0 = standard, 1.. = alternates
+const getVariant = (ch, v, T = G) => v ? (T.alts[ch] || [])[v - 1] : T.glyphs[ch];
+const variantCount = (ch, T = G) => T.glyphs[ch] ? 1 + (T.alts[ch] || []).length : 0;
+
+// "alt", "alt2", "alternate", "variant3", "v2" mark an alternate image
+const ALTW = /^(alt|alternate|alternative|var|variant|version|v)(\d*)$/i;
+function parseName(fname) {
+  let base = fname.replace(/\.[^.]+$/, '').trim();
+  base = base.replace(/^(uppercase|lowercase|upper|lower|capital|cap|small)(?=[A-Za-z0-9]$)/i, '$1_')
+             .replace(/^([A-Za-z])(uppercase|lowercase|upper|lower|capital|caps|cap|small|uc|lc)$/i, '$1_$2');
+  if (base.length === 1) return { ch: base, alt: null };
+  const all = base.split(/[\s_\-.()[\]]+/).filter(Boolean);
+  let alt = null; const toks = [];
+  for (let i = 0; i < all.length; i++) {
+    const m = all[i].match(ALTW);
+    if (m && (m[1].toLowerCase() !== 'v' || m[2])) alt = m[2] ? +m[2] : (/^\d+$/.test(all[i+1] || '') ? +all[++i] : 1);
+    else toks.push(all[i]);
+  }
+  let caseHint = null, letter = null, other = null, num = null;
+  if (toks.some(t => LIGW.has(t.toLowerCase()))) {
+    let lig = null;
+    for (const t of toks) { const l = t.toLowerCase();
+      if (UPW.has(l)) caseHint = 'u'; else if (LOW.has(l)) caseHint = 'l';
+      else if (/^\d+$/.test(t)) num = num ?? +t;
+      else if (!LIGW.has(l) && t.length > 1 && /^[A-Za-z0-9]+$/.test(t)) lig = lig ?? t; }
+    if (lig) return { ch: caseHint === 'u' ? lig.toUpperCase() : caseHint === 'l' ? lig.toLowerCase() : lig, alt: alt ?? num };
+  }
+  for (const t of toks) {
+    const l = t.toLowerCase();
+    if (UPW.has(l)) caseHint = 'u';
+    else if (LOW.has(l)) caseHint = 'l';
+    else if (/^[A-Za-z]$/.test(t)) letter = letter ?? t;
+    else if (/^\d+$/.test(t)) { if (t.length === 1) other = other ?? t; num = num ?? +t; }
+    else if (NAMED[l]) other = other ?? NAMED[l];
+    else if (t.length === 1 && !/[A-Za-z0-9]/.test(t)) other = other ?? t;
+  }
+  // a number next to a letter (A_upper_2, "a_lower (3)") means an alternate
+  if (letter) return { ch: caseHint === 'u' ? letter.toUpperCase() : caseHint === 'l' ? letter.toLowerCase() : letter, alt: alt ?? num };
+  if (other && NAMED[toks.find(t => NAMED[t.toLowerCase()])?.toLowerCase()] === other) return { ch: other, alt: alt ?? num };
+  return { ch: other, alt };
+}
+const charFromName = f => parseName(f).ch;
+
+function keyBackground(d, W, H, tol, method) {
+  let r = 0, g = 0, b = 0;
+  for (const [cx, cy] of [[0,0],[W-1,0],[0,H-1],[W-1,H-1]]) { const i = (cy*W+cx)*4; r += d[i]; g += d[i+1]; b += d[i+2]; }
+  r /= 4; g /= 4; b /= 4;
+  const soft = Math.max(8, tol * 0.6);
+  const fade = i => {
+    const D = Math.hypot(d[i]-r, d[i+1]-g, d[i+2]-b);
+    if (D <= tol) { d[i+3] = 0; return true; }
+    if (D < tol + soft) d[i+3] = Math.round(d[i+3] * (D - tol) / soft);
+    return false;
+  };
+  if (method === 'global') { for (let i = 0; i < d.length; i += 4) fade(i); return; }
+  const seen = new Uint8Array(W*H), stack = [];
+  const push = (x, y) => { const p = y*W+x; if (!seen[p]) { seen[p] = 1; stack.push(p); } };
+  for (let x = 0; x < W; x++) { push(x, 0); push(x, H-1); }
+  for (let y = 0; y < H; y++) { push(0, y); push(W-1, y); }
+  while (stack.length) {
+    const p = stack.pop();
+    if (fade(p*4)) { const x = p % W, y = (p / W) | 0;
+      if (x > 0) push(x-1, y); if (x < W-1) push(x+1, y); if (y > 0) push(x, y-1); if (y < H-1) push(x, y+1); }
+  }
+}
+
+async function processGlyphBlob(blob, S = G.settings) {
+  const img = await loadImage(blob);
+  const W = img.naturalWidth, H = img.naturalHeight;
+  if (!W || !H) throw new Error('Image has no size');
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(img, 0, 0);
+  const id = x.getImageData(0, 0, W, H), d = id.data;
+  let hasAlpha = false;
+  for (let i = 3; i < d.length; i += 4) if (d[i] < 250) { hasAlpha = true; break; }
+  if (S.bgMode === 'on' || (S.bgMode === 'auto' && !hasAlpha)) keyBackground(d, W, H, S.tol, S.keyMethod);
+  let x0 = W, y0 = H, x1 = -1, y1 = -1;
+  for (let y = 0; y < H; y++) { const r = y*W*4;
+    for (let xx = 0; xx < W; xx++) if (d[r + xx*4 + 3] > 12) { if (xx < x0) x0 = xx; if (xx > x1) x1 = xx; if (y < y0) y0 = y; if (y > y1) y1 = y; } }
+  if (x1 < 0) { x0 = 0; y0 = 0; x1 = W-1; y1 = H-1; }
+  // luminance histogram for tinting (1st–99th percentile)
+  const hist = new Uint32Array(256); let n = 0;
+  for (let y = y0; y <= y1; y++) for (let xx = x0; xx <= x1; xx++) { const i = (y*W+xx)*4;
+    if (d[i+3] > 128) { hist[Math.round(0.299*d[i] + 0.587*d[i+1] + 0.114*d[i+2])]++; n++; } }
+  let lmin = 0, lmax = 1;
+  if (n) { let acc = 0, lo = -1, hi = 255;
+    for (let k = 0; k < 256; k++) { acc += hist[k]; if (lo < 0 && acc >= n*0.01) lo = k; if (acc >= n*0.99) { hi = k; break; } }
+    lmin = lo/255; lmax = hi/255; if (lmax - lmin < 0.04) { lmin = Math.max(0, lmin - 0.3); lmax = Math.min(1, lmax + 0.3); } }
+  x.putImageData(id, 0, 0);
+  const bw = x1-x0+1, bh = y1-y0+1, s = Math.min(1, MAX_GLYPH_H / bh);
+  const o = document.createElement('canvas'); o.width = Math.max(1, Math.round(bw*s)); o.height = Math.max(1, Math.round(bh*s));
+  const ox = o.getContext('2d'); ox.imageSmoothingQuality = 'high'; ox.drawImage(c, x0, y0, bw, bh, 0, 0, o.width, o.height);
+  return { canvas: o, aspect: bw / bh, lmin, lmax, srcTop: y0, srcBot: y1 + 1, srcH: bh, imgW: W, imgH: H };
+}
+
+// alt == null → the standard image; alt = number → an alternate (numbers only set the order)
+// measurements kept with each glyph so it can be reloaded quickly without re-analysing the image
+const GLYPH_MEASURES = ['aspect', 'lmin', 'lmax', 'srcTop', 'srcBot', 'srcH', 'imgW', 'imgH'];
+async function decodeImage(blob) {
+  if (window.createImageBitmap) { try { return await createImageBitmap(blob); } catch (e) { /* fall back */ } }
+  const img = await loadImage(blob), c = document.createElement('canvas');
+  c.width = img.naturalWidth; c.height = img.naturalHeight; c.getContext('2d').drawImage(img, 0, 0); return c;
+}
+const canvasToPNG = c => new Promise((res, rej) => c.toBlob(b => b ? res(b) : rej(new Error('Could not encode image')), 'image/png'));
+async function assignGlyph(ch, blob, name, keep, alt = null, T = G) {
+  let p;
+  if (keep && keep.optimized && keep.aspect) p = { canvas: await decodeImage(blob) };   // already trimmed and sized: fast path
+  else {
+    // trim and background-remove the image, then keep only that trimmed letter (at most MAX_GLYPH_H tall).
+    // Huge source images otherwise make typefaces slow to load and their files enormous.
+    p = await processGlyphBlob(blob, T.settings);
+    blob = await canvasToPNG(p.canvas); p.optimized = true; T._needsSave = true;
+  }
+  const g = Object.assign({ blob, name, scale: 1, baseline: 0, lsb: 0, rsb: 0 }, keep || {}, p, { blob, name });
+  if (alt == null) T.glyphs[ch] = g;
+  else {
+    g.altN = alt;
+    const list = (T.alts[ch] = (T.alts[ch] || []).filter(a => a.altN !== alt));
+    list.push(g); list.sort((a, b) => a.altN - b.altN);
+  }
+  if (!T.slots().includes(ch)) T.extras.push(ch);
+  Tint.clear(); T.version++;
+}
+function promoteAlts(T = G) { // a character with alternates but no standard image: first alternate becomes standard
+  for (const ch in T.alts) {
+    if (!T.alts[ch].length) { delete T.alts[ch]; continue; }
+    if (!T.glyphs[ch]) { const g = T.alts[ch].shift(); delete g.altN; T.glyphs[ch] = g; if (!T.alts[ch].length) delete T.alts[ch]; }
+  }
+}
+const nextAltN = ch => Math.max(0, ...(G.alts[ch] || []).map(a => a.altN)) + 1;
+const allGlyphs = (T = G) => [...Object.values(T.glyphs), ...Object.values(T.alts).flat()];
+async function addToTray(blob, name) {
+  G.tray.push({ id: uid(), name, blob, url: URL.createObjectURL(blob) });
+}
+async function importFiles(files) {
+  if (!needTypeface()) return;
+  files = [...files].filter(f => /^image\//.test(f.type) || /\.(png|jpe?g|webp|gif|bmp)$/i.test(f.name));
+  if (!files.length) { toast('No image files found'); return; }
+  let ok = 0, alts = 0, un = 0, bad = 0;
+  const parsed = files.map(f => ({ f, ...parseName(f.name) }));
+  parsed.sort((a, b) => (a.alt == null ? 0 : 1) - (b.alt == null ? 0 : 1));   // standard images first
+  for (const { f, ch, alt } of parsed) {
+    try {
+      if (ch) { await assignGlyph(ch, f, f.name, null, alt); alt == null ? ok++ : alts++; }
+      else { await addToTray(f, f.name); un++; }
+    } catch (e) { bad++; console.warn(f.name, e); }
+  }
+  promoteAlts();
+  typefaceEdited(); refreshGlyphUI(); buildPanel(); render();
+  toast(`Imported ${ok} glyph${ok === 1 ? '' : 's'}` + (alts ? `, ${alts} alternate${alts === 1 ? '' : 's'}` : '') + (un ? `, ${un} unassigned` : '') + (bad ? `, ${bad} unreadable` : ''));
+}
+async function reprocessAll() {
+  for (const g of allGlyphs()) {   // positions measured on the original image are kept
+    const src = { srcTop: g.srcTop, srcBot: g.srcBot, srcH: g.srcH, imgW: g.imgW, imgH: g.imgH };
+    try { Object.assign(g, await processGlyphBlob(g.blob), g.optimized ? src : {}); } catch (e) { console.warn(e); }
+  }
+  Tint.clear(); G.version++; refreshGlyphUI(); render();
+}
+function parseKern(T = G) {
+  T.kern = {};
+  for (const line of (T.settings.kernText || "").split('\n')) {
+    const m = line.trim().match(/^(\S)(\S)\s+(-?\d*\.?\d+)$/);
+    if (m) T.kern[m[1] + m[2]] = parseFloat(m[3]);
+  }
+}
+/* ---------- typeface library: saving, loading, packages ---------- */
+const glyphEntries = T => [...Object.entries(T.glyphs).map(([ch, g]) => [ch, g, null]), ...Object.entries(T.alts).flatMap(([ch, l]) => l.map(g => [ch, g, g.altN]))]
+  .map(([ch, g, alt]) => ({ ch, alt, g, meta: { name: g.name, scale: g.scale, baseline: g.baseline, lsb: g.lsb, rsb: g.rsb,
+    optimized: !!g.optimized, ...Object.fromEntries(GLYPH_MEASURES.map(k => [k, g[k]])) } }));
+// run async jobs a few at a time (decoding many large images at once can exhaust memory)
+async function pool(items, n, fn) { let i = 0; await Promise.all(Array.from({ length: Math.min(n, items.length) }, async () => { while (i < items.length) { const k = i++; await fn(items[k], k); } })); }
+function setLoading(msg) { const l = $('#loading'); if (!l) return; l.hidden = !msg; if (msg) l.textContent = msg; }
+function serializeTF(T) {
+  return { id: T.id, name: T.name, settings: T.settings, extras: T.extras,
+    entries: glyphEntries(T).map(e => ({ ch: e.ch, alt: e.alt, blob: e.g.blob, ...e.meta })),
+    tray: T.tray.map(t => ({ id: t.id, name: t.name, blob: t.blob })) };
+}
+async function hydrateTF(d) {
+  const T = newTypeface(d.id, d.name || 'Typeface');
+  Object.assign(T.settings, d.settings || {}); T.extras = [...(d.extras || [])];
+  const entries = d.entries || []; let done = 0;
+  await pool(entries, 4, async e => {
+    const keep = { scale: e.scale ?? 1, baseline: e.baseline ?? 0, lsb: e.lsb ?? 0, rsb: e.rsb ?? 0 };
+    if (e.optimized) { keep.optimized = true; GLYPH_MEASURES.forEach(k => { if (e[k] != null) keep[k] = e[k]; }); }
+    try { await assignGlyph(e.ch, e.blob, e.name, keep, e.alt ?? null, T); } catch (err) { console.warn(err); }
+    done++; if (entries.length > 10 && (done % 5 === 0 || done === entries.length)) setLoading(`Loading typeface “${T.name}”… ${done} of ${entries.length} letters`);
+  });
+  promoteAlts(T);
+  for (const t of d.tray || []) T.tray.push({ ...t, url: URL.createObjectURL(t.blob) });
+  parseKern(T);
+  return T;
+}
+/* ================= typeface list = the linked Typefaces folder =================
+   The folder is the list of typefaces. The browser keeps a hidden copy of each one only so the app opens quickly;
+   it is checked against the files every time, and removed when its file is gone. */
+const Startup = { busy: true };
+const Folder = { handle: null, index: {}, busy: false, needsPermission: false, activeId: null };   // index: file name -> { id, name, lastModified, size, cached }
+Library.session = [];   // typefaces used for this session only (from a project, or opened without a linked folder)
+const folderSupported = () => !!window.showDirectoryPicker;
+const saveFolderState = () => DB.set('tfFolder', { handle: Folder.handle, index: Folder.index, activeId: G.id });
+const saveLibrary = saveFolderState;
+async function loadFolderState() {
+  const d = await DB.get('tfFolder');
+  if (d && d.handle) { Folder.handle = d.handle; Folder.index = d.index || {}; Folder.activeId = d.activeId || null; }
+}
+const fileOf = id => Object.keys(Folder.index).find(k => Folder.index[k].id === id);
+function rebuildList() {
+  const files = Object.entries(Folder.index).filter(([, v]) => v.id).map(([f, v]) => ({ id: v.id, name: v.name || baseName(f), file: f }));
+  files.sort((a, b) => a.name.localeCompare(b.name));
+  Library.list = [...files, ...Library.session.filter(s => !files.some(f => f.id === s.id))];
+}
+const flushSoon = debounce(async () => {   // keeps the hidden speed-up copies current (e.g. after images are slimmed)
+  for (const T of TF.values()) if (T._dirty) { T._dirty = false; await DB.set('tf:' + T.id, serializeTF(T)); }
+}, 400);
+function saveGlyphsSoon(T = G) { T._dirty = true; flushSoon(); }
+const NO_TYPEFACE = () => newTypeface('_boot', 'No typeface');
+async function readTypefaceFile(fname, id) {
+  const file = await (await Folder.handle.getFileHandle(fname)).getFile();
+  const pkg = await readJSON(file, 'typeface file'); if (!pkg) throw new Error('Unreadable typeface file');
+  const T = await unpackTypeface(pkg, id, pkg.name || baseName(fname)); T._needsSave = false;
+  await DB.set('tf:' + id, serializeTF(T));
+  Folder.index[fname] = { ...Folder.index[fname], id, name: T.name, lastModified: file.lastModified, size: file.size, cached: true };
+  return T;
+}
+function ensureLoaded(id) {
+  if (TF.has(id)) return Promise.resolve(TF.get(id));
+  if (!tfLoading[id]) tfLoading[id] = (async () => {
+    let T = null;
+    const d = await DB.get('tf:' + id);
+    if (d) T = await hydrateTF(d);
+    else if (Folder.handle && !Folder.needsPermission && fileOf(id)) { try { T = await readTypefaceFile(fileOf(id), id); } catch (e) { console.warn(e); } }
+    if (!T) T = newTypeface(id, Library.list.find(x => x.id === id)?.name || 'Typeface');
+    TF.set(id, T); delete tfLoading[id];
+    if (T._needsSave) { T._needsSave = false; saveGlyphsSoon(T); }   // store the slimmed-down images
+    if (!Object.keys(tfLoading).length && !Folder.busy && !Startup.busy) setLoading(null);
+    refreshGlyphUI(); render(); if (sel()?.typeface === id) { buildAltList(); buildLigList(); buildKernStrip(); }
+    return T;
+  })();
+  return tfLoading[id];
+}
+function uniqueName(name) {
+  let n = name, i = 2; while (Library.list.some(x => x.name === n)) n = `${name} (${i++})`; return n;
+}
+function addSessionTypeface(T) {   // used for this session only (not in the folder)
+  TF.set(T.id, T); Library.session.push({ id: T.id, name: T.name }); saveGlyphsSoon(T); rebuildList();
+}
+async function openTypeface(id) {           // make a typeface the one being edited (and the default for new text)
+  G = id ? await ensureLoaded(id) : NO_TYPEFACE(); gSel = null; gSelV = 0;
+  saveFolderState(); syncGlyphSettings(); refreshGlyphUI(); buildPanel(); render();
+}
+async function loadGlyphs() {   // instant start: the folder's typefaces as last seen
+  await loadFolderState(); rebuildList();
+  if (Library.list.length) G = await ensureLoaded(Library.list.some(x => x.id === Folder.activeId) ? Folder.activeId : Library.list[0].id);
+  else G = NO_TYPEFACE();
+}
+async function folderPermission(ask) {
+  const h = Folder.handle; if (!h) return false;
+  try {
+    if ((await h.queryPermission({ mode: 'readwrite' })) === 'granted') { Folder.needsPermission = false; return true; }
+    if (ask && (await h.requestPermission({ mode: 'readwrite' })) === 'granted') { Folder.needsPermission = false; return true; }
+  } catch (e) { console.warn(e); }
+  return false;
+}
+// Pick the Typefaces folder, or the app's folder (its "Typefaces" subfolder is then used, and made if missing)
+async function linkFolder() {
+  try {
+    let h = await showDirectoryPicker({ id: 'ibt-typefaces', mode: 'readwrite' });
+    if (h.name.toLowerCase() !== 'typefaces') h = await h.getDirectoryHandle('Typefaces', { create: true });
+    Folder.handle = h; Folder.index = {}; Folder.needsPermission = false;
+    await saveFolderState(); await syncFolder(true);
+    toast(`Typefaces folder linked: ${h.name}`);
+  } catch (e) { if (e && e.name !== 'AbortError') { console.warn(e); toast('Could not use that folder'); } }
+  updateFolderUI();
+}
+// Re-read the folder: new and changed files are loaded, typefaces whose files are gone disappear.
+async function syncFolder(ask) {
+  if (!Folder.handle) return;
+  if (!(await folderPermission(ask))) { Folder.needsPermission = true; updateFolderUI(); return; }
+  Folder.busy = true;
+  const seen = new Set(), ids = new Set(), skipped = []; let added = 0, updated = 0, removed = 0;
+  try {
+    for await (const [fname, fh] of Folder.handle.entries()) {
+      if (fh.kind !== 'file' || !/\.ibtypeface$/i.test(fname)) continue;
+      seen.add(fname);
+      const file = await fh.getFile(), prev = Folder.index[fname];
+      if (prev && prev.id && prev.cached && !ids.has(prev.id) && prev.lastModified === file.lastModified && prev.size === file.size) { ids.add(prev.id); continue; }
+      if (prev && prev.id && TF.get(prev.id)?.unsaved) { skipped.push(prev.name); ids.add(prev.id); continue; }   // never overwrite unsaved edits
+      setLoading(`Reading typeface file “${fname}”…`);
+      const pkg = await readJSON(file, 'typeface file');
+      if (!pkg || pkg.format !== 'ibt-typeface') continue;
+      let id = (prev && prev.id) || pkg.id || uid(); if (ids.has(id)) id = uid(); ids.add(id);   // two files never share an ID
+      const T = await unpackTypeface(pkg, id, pkg.name || baseName(fname)); T._needsSave = false;
+      TF.set(id, T); if (G.id === id) G = T;
+      await DB.set('tf:' + id, serializeTF(T));
+      Folder.index[fname] = { id, name: T.name, lastModified: file.lastModified, size: file.size, cached: true };
+      prev && prev.id ? updated++ : added++;
+    }
+    for (const f of Object.keys(Folder.index)) if (!seen.has(f)) {   // file deleted or moved away
+      const id = Folder.index[f].id; delete Folder.index[f];
+      if (id && !Library.session.some(s => s.id === id)) { TF.delete(id); DB.del('tf:' + id); removed++; }
+    }
+  } catch (e) { console.warn(e); toast('Could not read the Typefaces folder'); }
+  Folder.busy = false; setLoading(null); rebuildList();
+  if (!Library.list.some(x => x.id === G.id)) G = Library.list.length ? await ensureLoaded(Library.list[0].id) : NO_TYPEFACE();
+  await pruneCache();
+  if (skipped.length) toast(`Not reloaded because they have unsaved changes: ${skipped.join(', ')}`);
+  else if (added || updated || removed) toast(`Typefaces folder: ${[added && `${added} added`, updated && `${updated} updated`, removed && `${removed} removed`].filter(Boolean).join(', ')}`);
+  saveFolderState(); updateFolderUI(); syncGlyphSettings(); refreshGlyphUI(); buildPanel(); render();
+}
+// one time: typefaces that only lived in the browser (before the folder became the list) can be saved into the folder
+async function pruneCache() {   // drop hidden copies of typefaces that are no longer in the folder
+  const keep = new Set(Library.list.map(x => x.id));
+  for (const k of await DB.keys()) if (k.startsWith('tf:') && !keep.has(k.slice(3))) await DB.del(k);
+}
+// write a typeface into the folder as <name>.IBtypeface (its existing file if it has one)
+async function saveTypefaceToFolder(T, pkg) {
+  let fname = fileOf(T.id) || safeFileName(T.name) + '.IBtypeface';
+  const fh = await Folder.handle.getFileHandle(fname, { create: true });
+  const w = await fh.createWritable(); await w.write(new Blob([JSON.stringify({ ...pkg, id: T.id, name: T.name })], { type: 'application/json' })); await w.close();
+  const f = await fh.getFile();
+  Folder.index[fname] = { id: T.id, name: T.name, lastModified: f.lastModified, size: f.size, cached: true };
+  Library.session = Library.session.filter(s => s.id !== T.id);
+  await DB.set('tf:' + T.id, serializeTF(T)); rebuildList(); await saveFolderState();
+  return fname;
+}
+async function removeTypefaceFile(id) {
+  const fname = fileOf(id);
+  if (fname) { await Folder.handle.removeEntry(fname); delete Folder.index[fname]; }
+  Library.session = Library.session.filter(s => s.id !== id);
+  TF.delete(id); await DB.del('tf:' + id); rebuildList(); await saveFolderState();
+}
+function updateFolderUI() {
+  const info = $('#tfFolderInfo'), btn = $('#tfFolderBtn'), sync = $('#tfFolderSync'), prompt = $('#folderPrompt'), bar = $('#tfLinkBar');
+  if (!folderSupported()) {
+    [btn, sync].forEach(e => e && (e.hidden = true));
+    if (info) info.textContent = 'Typefaces folders need Chrome or Edge. Typefaces you open are used for this session only.';
+    return;
+  }
+  if (info) info.textContent = Folder.handle ? `Typefaces folder: ${Folder.handle.name}` : 'No Typefaces folder linked';
+  if (btn) btn.textContent = Folder.handle ? 'Change folder…' : 'Link Typefaces folder…';
+  if (sync) { sync.hidden = !Folder.handle; sync.textContent = Folder.needsPermission ? 'Connect folder' : 'Reload folder'; }
+  if (prompt) { prompt.hidden = !(Folder.handle && Folder.needsPermission); prompt.textContent = `Click to connect your Typefaces folder (${Folder.handle?.name})`; }
+  if (bar) {
+    bar.hidden = !!Folder.handle && !Folder.needsPermission;
+    bar.querySelector('span').textContent = Folder.handle
+      ? `Click to connect your Typefaces folder (${Folder.handle.name}). Your browser asks for permission once per visit unless you choose “Allow on every visit”.`
+      : 'Keep your typefaces in a Typefaces folder next to this app. Choose the app’s folder (or the Typefaces folder inside it). You only do this once.';
+    bar.querySelector('button').textContent = Folder.handle ? 'Connect folder' : 'Link Typefaces folder…';
+  }
+}
+// ---- package files (.IBtypeface): one typeface with all its images, for backup or sharing ----
+const blobToDataURL = b => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(b); });
+function dataURLToBlob(u) {
+  const [head, b64] = u.split(','), type = (head.match(/data:([^;]+)/) || [])[1] || 'image/png';
+  const bin = atob(b64), arr = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+  return new Blob([arr], { type });
+}
+const safeFileName = s => String(s).replace(/[\\/:*?"<>|]+/g, '_').trim() || 'Untitled';
+// Choose where to save. Returns a file handle (real "save to this file"), 'download' where the browser can't
+// write files directly, or null if the person cancelled.
+async function pickSaveTarget(name, ext, description, handle, saveAs) {
+  if (handle && !saveAs) return handle;
+  if (window.showSaveFilePicker) {
+    try { return await showSaveFilePicker({ suggestedName: safeFileName(name) + ext, types: [{ description, accept: { 'application/octet-stream': [ext] } }] }); }
+    catch (e) { if (e && e.name === 'AbortError') return null; console.warn('Falling back to download', e); }
+  }
+  return 'download';
+}
+async function writeBlob(target, blob, name, ext) {
+  if (target && target !== 'download') {
+    try { const w = await target.createWritable(); await w.write(blob); await w.close(); return target; }
+    catch (e) { console.warn('Could not write the file, downloading instead', e); }
+  }
+  const a = el('a', { href: URL.createObjectURL(blob), download: safeFileName(name) + ext });
+  document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  return 'download';
+}
+async function readJSON(file, what) {
+  try { return JSON.parse(await file.text()); } catch (e) { toast(`That file is not a ${what}`); return null; }
+}
+async function pickOpenFile(ext, description) {   // returns { file, handle } or null
+  if (window.showOpenFilePicker) {
+    try { const [h] = await showOpenFilePicker({ types: [{ description, accept: { 'application/octet-stream': [ext] } }] }); return { file: await h.getFile(), handle: h }; }
+    catch (e) { if (e && e.name === 'AbortError') return null; console.warn(e); }
+  }
+  const [f] = await pickFiles(false, `${ext},${ext.toLowerCase()}`); return f ? { file: f, handle: null } : null;
+}
+const baseName = fname => fname.replace(/\.[^.]+$/, '');
+
+// ---- typeface files (.IBtypeface): one typeface with all its images ----
+async function packTypeface(T) {
+  const glyphs = [];
+  for (const e of glyphEntries(T)) glyphs.push({ ch: e.ch, alt: e.alt, ...e.meta, data: await blobToDataURL(e.g.blob) });
+  return { format: 'ibt-typeface', version: 1, id: T.id, name: T.name, settings: T.settings, extras: T.extras, glyphs };
+}
+const unpackTypeface = (pkg, id, name) => hydrateTF({ id, name, settings: pkg.settings, extras: pkg.extras,
+  entries: (pkg.glyphs || []).map(g => ({ ...g, blob: dataURLToBlob(g.data) })) });
+const unsavedTypefaces = () => [...TF.values()].filter(T => T.unsaved);
+// an edit in the Typefaces window: shown right away, but only kept once the typeface is saved
+function typefaceEdited(T = G) {
+  if (!T.unsaved) { T.unsaved = true; syncTfSelect(); updateTitle(); }
+  updateTfSaveButtons();
+}
+function updateTfSaveButtons() {
+  const s = $('#tfSave'), r = $('#tfRevert'); if (!s) return;
+  s.classList.toggle('primary', !!G.unsaved); r.disabled = !G.unsaved;
+  s.title = G.unsaved ? `Save your changes to “${G.name}”` : `“${G.name}” has no unsaved changes`;
+}
+// Save: writes the typeface's file in the Typefaces folder (or downloads it when no folder is linked)
+async function saveTypeface(T = G) {
+  if (T.id === '_boot') return false;
+  const toFolder = !!Folder.handle && await folderPermission(true);   // ask first, while the click still counts
+  T.name = T.name.replace(/ \(from project\)$/, '');
+  toast(`Saving “${T.name}”…`);
+  const pkg = await packTypeface(T);
+  let where;
+  if (toFolder) where = `${Folder.handle.name}/${await saveTypefaceToFolder(T, pkg)}`;
+  else {
+    await writeBlob('download', new Blob([JSON.stringify(pkg)], { type: 'application/json' }), T.name, '.IBtypeface');
+    where = 'your Downloads (link a Typefaces folder to save there instead)';
+    await DB.set('tf:' + T.id, serializeTF(T));
+  }
+  T.unsaved = false; rebuildList(); saveFolderState();
+  syncTfSelect(); updateTfSaveButtons(); updateTitle(); buildPanel();
+  toast(`Saved typeface “${T.name}” → ${where}`);
+  return true;
+}
+// Save as: the edits go into a new typeface file (which text then uses); the original goes back to its last saved version
+async function saveTypefaceAs() {
+  const old = G; if (old.id === '_boot') return;
+  const name = prompt('Save typeface as (new name):', uniqueName(old.name.replace(/ \(from project\)$/, '') + ' copy')); if (!name || !name.trim()) return;
+  const T = newTypeface(uid(), uniqueName(name.trim()));
+  T.settings = clone(old.settings); T.extras = [...old.extras];
+  for (const [ch, g] of Object.entries(old.glyphs)) T.glyphs[ch] = { ...g };
+  for (const [ch, l] of Object.entries(old.alts)) T.alts[ch] = l.map(g => ({ ...g }));
+  T.tray = old.tray.map(t => ({ ...t }));
+  parseKern(T); TF.set(T.id, T); Library.session.push({ id: T.id, name: T.name }); rebuildList();
+  await saveTypeface(T);
+  if (old.unsaved) await revertTypeface(old.id, true);
+  Scene.objects.forEach(o => { if (o.typeface === old.id) o.typeface = T.id; });
+  commit(); await openTypeface(T.id);
+}
+// throw away unsaved edits: reload the typeface as last saved
+async function revertTypeface(id = G.id, quiet = false) {
+  const cur = TF.get(id); if (!cur || !cur.unsaved) return;
+  if (!quiet && !confirm(`Do you want to discard unsaved changes to the typeface “${cur.name}”?`)) return;
+  const d = await DB.get('tf:' + id);
+  const T = d ? await hydrateTF(d) : newTypeface(id, cur.name);
+  TF.set(id, T); if (G.id === id) G = T;
+  Tint.clear(); gSel = null; gSelV = 0;
+  syncGlyphSettings(); refreshGlyphUI(); updateTfSaveButtons(); updateTitle(); buildPanel(); render();
+  if (!quiet) toast(`Reverted “${T.name}” to its last saved version`);
+}
+// put a typeface into the folder (or keep it for this session when there is no folder)
+async function keepTypeface(T, pkg, sessionLabel) {
+  if (Folder.handle && await folderPermission(true)) { TF.set(T.id, T); await saveTypefaceToFolder(T, pkg); return 'folder'; }
+  if (sessionLabel) T.name = `${T.name} (${sessionLabel})`;
+  addSessionTypeface(T); return 'session';
+}
+// Open typeface…: copies a .IBtypeface file from anywhere into the Typefaces folder
+async function importTypefaceFile(file) {
+  const pkg = await readJSON(file, 'typeface file'); if (!pkg) return;
+  if (pkg.format !== 'ibt-typeface') { toast('That file is not a typeface file'); return; }
+  const name = pkg.name || baseName(file.name);
+  const existing = Library.list.find(x => x.id === pkg.id) || Library.list.find(x => x.name === name);
+  if (existing) {   // same typeface already there: replace it, or just open the one you have
+    const cur = await ensureLoaded(existing.id);
+    if (!confirm(`“${existing.name}” is already in your typefaces.\n\nReplace it with the version in this file?` + (cur.unsaved ? `\n\nIts unsaved changes will be lost.` : '') + `\n\n(Cancel just opens the one you already have.)`)) {
+      await openTypeface(existing.id); return;
+    }
+    toast(`Updating “${existing.name}”…`);
+    const T = await unpackTypeface(pkg, existing.id, existing.name); T._needsSave = false;
+    await keepTypeface(T, pkg); TF.set(T.id, T); if (G.id === T.id) G = T;
+    Tint.clear(); await openTypeface(T.id);
+    toast(`Updated “${T.name}” from the file`);
+    return;
+  }
+  toast(`Opening “${name}”…`);
+  const T = await unpackTypeface(pkg, pkg.id && !Library.list.some(x => x.id === pkg.id) ? pkg.id : uid(), uniqueName(name)); T._needsSave = false;
+  const where = await keepTypeface(T, pkg, 'this session');
+  await openTypeface(T.id);
+  toast(where === 'folder' ? `Added “${T.name}” to your Typefaces folder` : `Opened “${T.name}” for this session (no Typefaces folder linked)`);
+}
+
+// ---- project files (.IBtext): the canvas, all text, background, and the typefaces it uses ----
+const Project = { name: '', handle: null, savedSnap: null };
+const projectState = () => snapshot() + JSON.stringify([Scene.bg.fill, Scene.bg.name, Scene.bg.opacity, Scene.bg.show]);
+const isDirty = () => Project.savedSnap !== projectState();
+function updateTitle() {
+  const n = Project.name || 'Untitled', pd = isDirty(), tfs = unsavedTypefaces();
+  document.title = `${n}${pd || tfs.length ? ' •' : ''} – Image Based Text Generator`;
+  const lbl = $('#projName');
+  if (lbl) {
+    const parts = [];
+    if (pd) parts.push(`project “${n}”`);
+    tfs.forEach(T => parts.push(`typeface “${T.name}”`));
+    lbl.textContent = n + (pd ? ' •' : '');
+    lbl.title = parts.length ? 'Unsaved: ' + parts.join(', ') : 'Everything is saved';
+    const u = $('#unsavedNote'); if (u) { u.hidden = !parts.length; u.textContent = parts.length ? 'Unsaved: ' + parts.join(', ') : ''; }
+  }
+}
+async function packProject() {
+  const ids = [...new Set(Scene.objects.map(o => o.typeface).filter(Boolean))];
+  const typefaces = [];
+  for (const id of ids) typefaces.push(await packTypeface(await ensureLoaded(id)));
+  return { format: 'ibt-text', version: 1, name: Project.name, canvas: Scene.canvas, objects: Scene.objects,
+    background: { fill: Scene.bg.fill, opacity: Scene.bg.opacity, show: Scene.bg.show, name: Scene.bg.name,
+      image: Scene.bg.blob ? await blobToDataURL(Scene.bg.blob) : null }, typefaces };
+}
+async function saveProject(saveAs) {
+  let name = Project.name || 'Untitled';
+  if (!window.showSaveFilePicker && (saveAs || !Project.name)) { const n = prompt('Save project as:', name); if (!n || !n.trim()) return false; name = n.trim(); }
+  // choose the file first, so the name stored inside the project matches the file's name
+  const target = await pickSaveTarget(name, '.IBtext', 'Image Based Text project', Project.handle, saveAs);
+  if (!target) return false;
+  if (target !== 'download') name = baseName(target.name);
+  Project.name = name;
+  toast('Saving…');
+  const snap = projectState();
+  const blob = new Blob([JSON.stringify(await packProject())], { type: 'application/json' });
+  const r = await writeBlob(target, blob, name, '.IBtext');
+  Project.handle = r !== 'download' ? r : null;
+  Project.savedSnap = snap; updateTitle();
+  toast(`Saved “${name}.IBtext”`);
+  return true;
+}
+// before throwing away the current project: confirm by name
+function okToDiscardProject() {
+  if (!isDirty()) return true;
+  return confirm(`Do you want to discard unsaved changes to project “${Project.name || 'Untitled'}”?`);
+}
+async function openProject() {
+  if (!okToDiscardProject()) return;
+  const r = await pickOpenFile('.IBtext', 'Image Based Text project'); if (r) openProjectFile(r.file, r.handle, true);
+}
+async function openProjectFile(file, handle, confirmed) {
+  const pkg = await readJSON(file, 'project file'); if (!pkg) return;
+  if (pkg.format !== 'ibt-text') { toast('That file is not an Image Based Text project'); return; }
+  if (!confirmed && !okToDiscardProject()) return;
+  toast(`Opening “${file.name}”…`);
+  let added = 0, session = 0;
+  const idMap = {};   // typefaces already in your Typefaces folder (same ID, or same name) are used as they are
+  for (const p of pkg.typefaces || []) {
+    if (Library.list.some(x => x.id === p.id)) continue;
+    const same = Library.list.find(x => x.name === p.name);
+    if (same) { idMap[p.id] = same.id; continue; }
+    const T = await unpackTypeface(p, p.id || uid(), uniqueName(p.name || 'Typeface')); T._needsSave = false;
+    if (Folder.handle && confirm(`This project uses the typeface “${T.name}”, which isn't in your Typefaces folder.\n\nAdd it to the folder? (Cancel uses it for this session only.)`)) {
+      if ((await keepTypeface(T, p)) === 'folder') { added++; continue; }
+    } else { T.name += ' (from project)'; addSessionTypeface(T); }
+    session++;
+  }
+  Scene.objects = (pkg.objects || []).map(normalizeObj);
+  Scene.objects.forEach(o => { if (idMap[o.typeface]) o.typeface = idMap[o.typeface]; });
+  Scene.objects.forEach(o => { if (!Library.list.some(x => x.id === o.typeface)) o.typeface = G.id; });
+  await Promise.all([...new Set(Scene.objects.map(o => o.typeface))].map(ensureLoaded));
+  Scene.canvas = pkg.canvas || Scene.canvas;
+  const b = pkg.background || {};
+  Scene.bg = { blob: null, img: null, name: b.name || '', opacity: b.opacity ?? 0.5, show: b.show ?? true, fill: (b.fill && b.fill !== 'none') ? b.fill : 'light' };
+  if (b.image) { try { Scene.bg.blob = dataURLToBlob(b.image); Scene.bg.img = await loadImage(Scene.bg.blob); } catch (e) { Scene.bg.blob = null; } }
+  Scene.sel = null; State.kernSel = null; State.altSel = null;
+  Scene.last = snapshot(); Scene.undo = []; Scene.redo = [];
+  Project.name = baseName(file.name);   // the file's own name (older files may store a stale name inside)
+  Project.handle = handle; Project.savedSnap = projectState();
+  updateUndoBtns(); updateTitle(); refreshGlyphUI(); buildPanel(); fitView(); render();
+  toast(`Opened “${Project.name}”` + (added ? `. Added ${added} typeface${added > 1 ? 's' : ''} to your Typefaces folder` : '') + (session ? `. ${session} typeface${session > 1 ? 's are' : ' is'} used for this session only` : ''));
+}
+function resetProject() {
+  Scene.objects = []; Scene.sel = null; State.kernSel = null; State.altSel = null;
+  Scene.bg = { blob: null, img: null, name: '', opacity: 0.5, show: true, fill: 'light' };
+  Scene.last = snapshot(); Scene.undo = []; Scene.redo = [];
+  Project.name = ''; Project.handle = null; Project.savedSnap = projectState();
+}
+function newProject() {
+  if (!okToDiscardProject()) return;
+  resetProject(); updateUndoBtns(); updateTitle(); buildPanel(); fitView(); render();
+}
+// closing the tab/window with unsaved work: the browser shows its own "Leave site?" question
+window.addEventListener('beforeunload', e => { if (isDirty() || unsavedTypefaces().length) { e.preventDefault(); e.returnValue = ''; } });
+
+/* ================= tint ================= */
+const ov = (c, L) => { c /= 255; return Math.round((L < 0.5 ? c*2*L : c + (1-c)*(2*L-1)) * 255); };
+const Tint = {
+  cache: new Map(),
+  clear() { this.cache.clear(); },
+  get(gkey, g, color, strength, bright) {   // gkey identifies the glyph image (typeface, version, character, variant)
+    const key = gkey + '|' + color + '|' + strength + '|' + bright;
+    let c = this.cache.get(key); if (c) return c;
+    const W = g.canvas.width, H = g.canvas.height;
+    c = document.createElement('canvas'); c.width = W; c.height = H;
+    const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(g.canvas, 0, 0);
+    const id = x.getImageData(0, 0, W, H), d = id.data;
+    const [cr, cg, cb] = hexRgb(color), lo = g.lmin, span = Math.max(0.01, g.lmax - g.lmin);
+    for (let i = 0; i < d.length; i += 4) {
+      if (!d[i+3]) continue;
+      let L = (0.299*d[i] + 0.587*d[i+1] + 0.114*d[i+2]) / 255;
+      L = clamp((L - lo) / span, 0, 1);
+      L = clamp(0.5 + (L - 0.5) * strength + bright, 0, 1);
+      d[i] = ov(cr, L); d[i+1] = ov(cg, L); d[i+2] = ov(cb, L);
+    }
+    x.putImageData(id, 0, 0);
+    this.cache.set(key, c);
+    if (this.cache.size > 400) this.cache.delete(this.cache.keys().next().value);
+    return c;
+  }
+};
+
+/* ================= paths ================= */
+function buildTable(pts, closed) {
+  const P = [];
+  for (const p of pts) { const l = P[P.length-1]; if (!l || Math.hypot(p.x-l.x, p.y-l.y) > 1e-6) P.push({ x: p.x, y: p.y, seg: p.seg || 0 }); }
+  if (closed && P.length) P.push({ ...P[0] });
+  let s = 0; P.forEach((p, i) => { if (i) s += Math.hypot(p.x - P[i-1].x, p.y - P[i-1].y); p.s = s; });
+  if (P.length === 1) P.push({ x: P[0].x + 1, y: P[0].y, s: 1, seg: 0 });
+  return { pts: P, len: P[P.length-1].s, closed };
+}
+function pointAt(tb, s) {
+  const P = tb.pts, L = tb.len;
+  if (tb.closed && L > 0) s = ((s % L) + L) % L;
+  if (s <= 0) { const a = Math.atan2(P[1].y-P[0].y, P[1].x-P[0].x); return { x: P[0].x + Math.cos(a)*s, y: P[0].y + Math.sin(a)*s }; }
+  if (s >= L) { const n = P.length, a = Math.atan2(P[n-1].y-P[n-2].y, P[n-1].x-P[n-2].x), e = s - L; return { x: P[n-1].x + Math.cos(a)*e, y: P[n-1].y + Math.sin(a)*e }; }
+  let lo = 0, hi = P.length - 1;
+  while (hi - lo > 1) { const m = (lo + hi) >> 1; if (P[m].s < s) lo = m; else hi = m; }
+  const A = P[lo], B = P[hi], f = (s - A.s) / ((B.s - A.s) || 1);
+  return { x: A.x + (B.x - A.x)*f, y: A.y + (B.y - A.y)*f };
+}
+function tangentAt(tb, s, h) {
+  const a = pointAt(tb, s - h), b = pointAt(tb, s + h);
+  return Math.atan2(b.y - a.y, b.x - a.x);
+}
+function catmull(points, steps = 28) {
+  const n = points.length; if (n < 2) return points.map(p => ({ ...p, seg: 0 }));
+  const P = i => points[clamp(i, 0, n-1)], out = [];
+  for (let i = 0; i < n-1; i++) {
+    const p0 = P(i-1), p1 = P(i), p2 = P(i+1), p3 = P(i+2);
+    for (let k = 0; k < steps; k++) {
+      const t = k/steps, t2 = t*t, t3 = t2*t;
+      const f = (a, b, c, d) => 0.5*((2*b) + (-a + c)*t + (2*a - 5*b + 4*c - d)*t2 + (-a + 3*b - 3*c + d)*t3);
+      out.push({ x: f(p0.x, p1.x, p2.x, p3.x), y: f(p0.y, p1.y, p2.y, p3.y), seg: i });
+    }
+  }
+  out.push({ ...points[n-1], seg: n-2 });
+  return out;
+}
+function tableOf(o) {
+  if (o.type === 'line') return buildTable([o.p1, o.p2], false);
+  if (o.type === 'spline') return buildTable(catmull(o.points), false);
+  if (o.type === 'arc') {
+    const N = 360, dir = o.flip ? -1 : 1, pts = [];
+    for (let i = 0; i < N; i++) { const a = (o.start + dir * i * 360 / N) * DEG; pts.push({ x: o.cx + Math.cos(a)*o.r, y: o.cy + Math.sin(a)*o.r }); }
+    return buildTable(pts, true);
+  }
+}
+
+/* ================= layout ================= */
+// Where a character sits, in em (1 = capital height): top and bottom edge measured up from the baseline.
+function classBox(ch, T = G) {
+  const { xh: X, asc: A, desc: D } = T.settings;
+  if (ch.length > 1) { // ligature: span of its letters
+    let top = -9, bottom = 9;
+    for (const c of ch) { const b = classBox(c, T); top = Math.max(top, b.top); bottom = Math.min(bottom, b.bottom); }
+    return { top, bottom };
+  }
+  const mid = X / 2;
+  if ('acemnorsuvwxz'.includes(ch)) return { top: X, bottom: 0 };
+  if ('bdfhkl'.includes(ch)) return { top: A, bottom: 0 };
+  if (ch === 't') return { top: X + (A - X) * 0.6, bottom: 0 };
+  if (ch === 'i') return { top: X + (A - X) * 0.85, bottom: 0 };
+  if (ch === 'j') return { top: X + (A - X) * 0.85, bottom: -D };
+  if ('gpqy'.includes(ch)) return { top: X, bottom: -D };
+  if (ch === 'Q') return { top: 1, bottom: -D * 0.4 };
+  const P = {
+    '.': [0.17, 0], ',': [0.2, -D * 0.55], ':': [X * 0.9, 0], ';': [X * 0.9, -D * 0.55],
+    "'": [1, 0.67], '"': [1, 0.67], '`': [1, 0.74], '’': [1, 0.67], '‘': [1, 0.67], '“': [1, 0.67], '”': [1, 0.67],
+    '-': [mid + 0.06, mid - 0.06], '–': [mid + 0.06, mid - 0.06], '—': [mid + 0.06, mid - 0.06], '_': [0, -0.1],
+    '+': [mid + 0.27, mid - 0.27], '=': [mid + 0.16, mid - 0.16], '~': [mid + 0.09, mid - 0.09], '*': [1, 0.55], '^': [1, 0.6], '°': [1, 0.68],
+    '(': [1.08, -0.18], ')': [1.08, -0.18], '[': [1.08, -0.18], ']': [1.08, -0.18], '{': [1.08, -0.18], '}': [1.08, -0.18],
+    '/': [1.05, -0.05], '\\': [1.05, -0.05], '|': [1.1, -0.2], '$': [1.1, -0.1], '@': [0.95, -0.12], '♥': [0.9, 0.05], '<': [mid + 0.25, mid - 0.25], '>': [mid + 0.25, mid - 0.25]
+  };
+  if (P[ch]) return { top: P[ch][0], bottom: P[ch][1] };
+  return { top: 1, bottom: 0 };   // capitals, digits, ! ? & # % and anything unknown
+}
+// reference measurements for "Keep original image sizes"
+function origRef(T = G) {
+  if (T._refV === T.version) return T._ref;
+  const med = a => { a = a.filter(v => v != null).sort((p, q) => p - q); return a.length ? a[a.length >> 1] : null; };
+  const all = allGlyphs(T).filter(g => g.srcH);
+  const caps = [...'ABCDEFGHIKLMNOPRSTUVWXYZ'].map(c => T.glyphs[c]).filter(g => g && g.srcH);
+  const ref = caps.length ? caps : all;
+  const aligned = all.length >= 3 && all.every(g => g.imgW === all[0].imgW && g.imgH === all[0].imgH);
+  const r = { refH: med(ref.map(g => g.srcH)) || 1, aligned };
+  if (aligned) { r.base = med(ref.map(g => g.srcBot)); r.capH = Math.max(1, r.base - med(ref.map(g => g.srcTop))); }
+  T._ref = r; T._refV = T.version; return r;
+}
+function vbox(ch, g, T = G) {
+  const mode = T.settings.sizeMode;
+  if (mode === 'same') return { top: 1, bottom: 0 };
+  const cb = classBox(ch, T);
+  if (mode === 'original' && g && g.srcH) {
+    const R = origRef(T);
+    if (R.aligned) return { top: (R.base - g.srcTop) / R.capH, bottom: (R.base - g.srcBot) / R.capH };
+    return { top: cb.bottom + g.srcH / R.refH, bottom: cb.bottom };
+  }
+  return cb;
+}
+function metrics(ch, o, v = 0) {
+  const fs = o.fontSize, sx = o.stretchX / 100, sy = o.stretchY / 100;
+  const T = tfFor(o), g = getVariant(ch, v, T), b = vbox(ch, g, T), em = b.top - b.bottom;
+  if (!g) { const h = em * fs * sy, w = clamp(em * 0.6, 0.25, 0.6) * fs * sx; return { missing: true, w, h, lsb: 0, adv: w, base: -b.bottom * fs * sy }; }
+  const sc = g.scale || 1;
+  const h = em * fs * sc * sy, w = g.aspect * em * fs * sc * sx;
+  const lsb = (g.lsb || 0) * fs * sx, rsb = (g.rsb || 0) * fs * sx;
+  const base = (-b.bottom + (g.baseline || 0)) * fs * sy;
+  return { g, w, h, lsb, adv: lsb + w + rsb, base };
+}
+function runLayout(str, start, o) {
+  const fs = o.fontSize, sx = o.stretchX / 100, items = [], kern = tfFor(o).kern; let x = 0;
+  const us = units(str, start, o);
+  for (let j = 0; j < us.length; j++) {
+    const u = us[j], ch = u.s;
+    if (ch === ' ' || ch === '\t') x += o.wordGap * fs * sx;
+    else { const m = metrics(ch, o, u.v); items.push({ idx: u.idx, end: u.end, ch, v: u.v, m, x: x + m.lsb }); x += m.adv; }
+    if (j < us.length - 1) x += (o.tracking + (kern[ch.slice(-1) + us[j+1].s[0]] || 0) + (o.kerns[u.end] || 0)) * fs * sx;
+  }
+  return { items, width: x };
+}
+function splitLines(o) {
+  const out = []; let start = 0;
+  for (const para of o.text.split('\n')) {
+    if (o.type === 'box' && o.wrap > 0) {
+      const words = []; const re = /\S+/g; let m;
+      while ((m = re.exec(para))) words.push({ s: m.index, e: m.index + m[0].length });
+      if (!words.length) out.push({ str: para, start });
+      else {
+        let ls = 0, le = words[0].e;
+        for (let w = 1; w < words.length; w++) {
+          if (runLayout(para.slice(ls, words[w].e), start + ls, o).width > o.wrap) { out.push({ str: para.slice(ls, le), start: start + ls }); ls = words[w].s; }
+          le = words[w].e;
+        }
+        out.push({ str: para.slice(ls, le), start: start + ls });
+      }
+    } else out.push({ str: para, start });
+    start += para.length + 1;
+  }
+  return out;
+}
+function layout(o) {
+  const fs = o.fontSize, sy = o.stretchY / 100, placed = [];
+  if (o.type === 'box') {
+    const runs = splitLines(o).map(l => runLayout(l.str, l.start, o));
+    const maxW = Math.max(0, ...runs.map(r => r.width));
+    const bw = Math.max(o.wrap || 0, maxW, fs * 0.3), lh = o.lineHeight * fs * sy;
+    runs.forEach((r, k) => {
+      const off = o.align === 'center' ? (bw - r.width) / 2 : o.align === 'end' ? bw - r.width : 0;
+      const base = fs * sy + k * lh;
+      for (const it of r.items) placed.push({ ch: it.ch, v: it.v, idx: it.idx, end: it.end, m: it.m, ax: o.x, ay: o.y, angle: o.rotation * DEG, rx: off + it.x, ry: base - it.m.h + it.m.base, w: it.m.w, h: it.m.h });
+    });
+    return { placed, bw, bh: fs * sy + (runs.length - 1) * lh };
+  }
+  const tb = tableOf(o);
+  const r = runLayout(o.text.replace(/\n/g, ' '), 0, o);
+  let s0 = o.align === 'center' ? (tb.closed ? 0 : tb.len / 2) - r.width / 2 : o.align === 'end' ? (tb.closed ? 0 : tb.len) - r.width : 0;
+  s0 += o.offset;
+  const lift = o.baselineShift * fs * sy;
+  for (const it of r.items) {
+    const s = s0 + it.x + it.m.w / 2, p = pointAt(tb, s);
+    placed.push({ ch: it.ch, v: it.v, idx: it.idx, end: it.end, m: it.m, ax: p.x, ay: p.y, angle: tangentAt(tb, s, Math.max(1, it.m.w * 0.15)), rx: -it.m.w / 2, ry: -it.m.h + it.m.base - lift, w: it.m.w, h: it.m.h });
+  }
+  return { placed, tb, width: r.width };
+}
+function drawObj(ctx, o, editor) {
+  const L = layout(o), T = tfFor(o);
+  for (const p of L.placed) {
+    ctx.save(); ctx.translate(p.ax, p.ay); ctx.rotate(p.angle);
+    if (p.m.missing) {
+      if (editor) {
+        ctx.strokeStyle = ctx === sctx ? onCanvas() : PAL.sky; ctx.lineWidth = Math.max(1, p.h * 0.015); ctx.setLineDash([p.h*0.06, p.h*0.05]);
+        ctx.strokeRect(p.rx + p.w*0.06, p.ry, p.w*0.88, p.h); ctx.setLineDash([]);
+        ctx.fillStyle = ctx === sctx ? onCanvas() : PAL.sky; ctx.font = `600 ${p.h*0.6}px system-ui,sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(p.ch, p.rx + p.w/2, p.ry + p.h/2);
+      }
+    } else {
+      const src = o.colorMode === 'tint' ? Tint.get(`${T.id}:${T.version}:${p.ch}#${p.v}`, p.m.g, o.color, o.tintStrength, o.tintBright) : p.m.g.canvas;
+      ctx.drawImage(src, p.rx, p.ry, p.w, p.h);
+    }
+    ctx.restore();
+  }
+  return L;
+}
+
+/* ================= scene ================= */
+const Scene = { objects: [], sel: null, canvas: { w: 1920, h: 1080 }, bg: { blob: null, img: null, name: '', opacity: 0.5, show: true, fill: 'light' }, undo: [], redo: [], last: null };
+const State = { kernSel: null, altSel: null };
+const sel = () => Scene.objects.find(o => o.id === Scene.sel) || null;
+const snapshot = () => JSON.stringify({ o: Scene.objects, c: Scene.canvas });
+function commit() {
+  const s = snapshot(); if (s === Scene.last) return;
+  if (Scene.last != null) { Scene.undo.push(Scene.last); if (Scene.undo.length > 200) Scene.undo.shift(); }
+  Scene.redo = []; Scene.last = s; saveSceneSoon(); updateUndoBtns();
+}
+function restore(s) {
+  const d = JSON.parse(s); Scene.objects = d.o; Scene.canvas = d.c;
+  if (!sel()) Scene.sel = null;
+  buildPanel(); render(); saveSceneSoon(); updateUndoBtns();
+}
+function undo() { if (!Scene.undo.length) return; Scene.redo.push(Scene.last); Scene.last = Scene.undo.pop(); restore(Scene.last); }
+function redo() { if (!Scene.redo.length) return; Scene.undo.push(Scene.last); Scene.last = Scene.redo.pop(); restore(Scene.last); }
+function updateUndoBtns() { $('#bUndo').disabled = !Scene.undo.length; $('#bRedo').disabled = !Scene.redo.length; updateTitle(); }
+// the project is not kept between sessions (the app always opens fresh); this just refreshes the unsaved marker
+const saveSceneSoon = () => updateTitle();
+function defaults() {
+  return { text: 'Text', fontSize: Math.round(Math.min(Scene.canvas.w, Scene.canvas.h) * 0.14), tracking: 0.02, wordGap: 0.35,
+    stretchX: 100, stretchY: 100, lineHeight: 1.15, align: 'start', colorMode: 'native', color: '#5fd13a', tintStrength: 1, tintBright: 0,
+    kerns: {}, offset: 0, baselineShift: 0, ligatures: true, ligOff: {}, alt: {} };
+}
+function normalizeObj(o) { return Object.assign(defaults(), o, { kerns: o.kerns || {}, ligOff: o.ligOff || {}, alt: o.alt || {} }); }
+function viewCenter() {
+  const cv = $('#stage'); const c = { x: (cv.clientWidth / 2 - view.x) / view.z, y: (cv.clientHeight / 2 - view.y) / view.z };
+  return { x: clamp(c.x, 0, Scene.canvas.w), y: clamp(c.y, 0, Scene.canvas.h) };
+}
+function addObject(type) {
+  const c = viewCenter(), W = Scene.canvas.w, H = Scene.canvas.h, m = Math.min(W, H);
+  const o = Object.assign(defaults(), { id: uid(), type, typeface: G.id });
+  if (type === 'box') Object.assign(o, { text: 'Your text', x: c.x - o.fontSize * 2.2, y: c.y - o.fontSize / 2, rotation: 0, wrap: 0 });
+  if (type === 'line') Object.assign(o, { text: 'Text on a line', align: 'center', p1: { x: c.x - m*0.35, y: c.y + m*0.1 }, p2: { x: c.x + m*0.35, y: c.y - m*0.1 } });
+  if (type === 'arc') Object.assign(o, { text: 'Text on an arc', align: 'center', cx: c.x, cy: c.y + m*0.2, r: m*0.32, start: -90, flip: false });
+  if (type === 'spline') Object.assign(o, { text: 'Text on a curve', align: 'center', points: [
+    { x: c.x - m*0.4, y: c.y + m*0.05 }, { x: c.x - m*0.13, y: c.y - m*0.12 }, { x: c.x + m*0.13, y: c.y + m*0.12 }, { x: c.x + m*0.4, y: c.y - m*0.05 }] });
+  Scene.objects.push(o); Scene.sel = o.id; State.kernSel = null; State.altSel = null;
+  commit(); buildPanel(); render();
+  setTimeout(() => { const ta = $('#textInput'); if (ta) { ta.focus(); ta.select(); } }, 0);
+}
+function translateObj(o, orig, dx, dy) {
+  if (o.type === 'box') { o.x = orig.x + dx; o.y = orig.y + dy; }
+  else if (o.type === 'line') { o.p1 = { x: orig.p1.x + dx, y: orig.p1.y + dy }; o.p2 = { x: orig.p2.x + dx, y: orig.p2.y + dy }; }
+  else if (o.type === 'arc') { o.cx = orig.cx + dx; o.cy = orig.cy + dy; }
+  else if (o.type === 'spline') o.points = orig.points.map(p => ({ x: p.x + dx, y: p.y + dy }));
+}
+function boxToWorld(o, lx, ly, rot = o.rotation) { const a = rot * DEG, c = Math.cos(a), s = Math.sin(a); return { x: o.x + lx*c - ly*s, y: o.y + lx*s + ly*c }; }
+function boxToLocal(o, p) { const a = -o.rotation * DEG, c = Math.cos(a), s = Math.sin(a), dx = p.x - o.x, dy = p.y - o.y; return { x: dx*c - dy*s, y: dx*s + dy*c }; }
+function setBoxRotation(o, deg) {
+  const L = layout(o), ctr = boxToWorld(o, L.bw / 2, L.bh / 2);
+  o.rotation = deg;
+  const a = deg * DEG, c = Math.cos(a), s = Math.sin(a), hx = L.bw / 2, hy = L.bh / 2;
+  o.x = ctr.x - (hx*c - hy*s); o.y = ctr.y - (hx*s + hy*c);
+}
+function remapKerns(oldT, newT, kerns) {
+  let p = 0; while (p < oldT.length && p < newT.length && oldT[p] === newT[p]) p++;
+  let so = oldT.length, sn = newT.length;
+  while (so > p && sn > p && oldT[so-1] === newT[sn-1]) { so--; sn--; }
+  const d = sn - so, out = {};
+  for (const k in kerns) { const i = +k; if (i < p) out[i] = kerns[k]; else if (i >= so) out[i + d] = kerns[k]; }
+  return out;
+}
+
+/* ================= stage ================= */
+const stage = $('#stage'), sctx = stage.getContext('2d');
+const view = { x: 0, y: 0, z: 0.5 };
+let dpr = window.devicePixelRatio || 1, raf = 0, lastLayouts = new Map(), spaceDown = false, drag = null;
+const makeChecker = (a, b) => { const c = document.createElement('canvas'); c.width = c.height = 16; const x = c.getContext('2d');
+  x.fillStyle = a; x.fillRect(0, 0, 16, 16); x.fillStyle = b; x.fillRect(0, 0, 8, 8); x.fillRect(8, 8, 8, 8);
+  return sctx.createPattern(c, 'repeat'); };
+// canvas backgrounds (editor only, never exported)
+const BG_FILLS = {
+  dark:  { label: 'Dark grid', pattern: makeChecker('#2a2f38', '#353b46') },
+  light: { label: 'Light grid', pattern: makeChecker('#ffffff', '#e3e3e3') },
+  white: { label: 'White', color: '#ffffff' },
+  cream: { label: 'Cream', color: '#F1E6DF' }
+};
+function render() { if (!raf) raf = requestAnimationFrame(draw); }
+function resizeStage() {
+  dpr = window.devicePixelRatio || 1;
+  stage.width = Math.round(stage.clientWidth * dpr); stage.height = Math.round(stage.clientHeight * dpr);
+  if (!view.fitted && stage.clientWidth > 50 && stage.clientHeight > 50) { view.fitted = true; fitView(); }
+  render();
+}
+function fitView() {
+  const cw = stage.clientWidth, ch = stage.clientHeight, W = Scene.canvas.w, H = Scene.canvas.h;
+  view.z = Math.max(0.02, Math.min((cw - 60) / W, (ch - 60) / H));
+  view.x = (cw - W * view.z) / 2; view.y = (ch - H * view.z) / 2; render();
+}
+function draw() {
+  raf = 0;
+  const ctx = sctx, cw = stage.clientWidth, ch = stage.clientHeight, W = Scene.canvas.w, H = Scene.canvas.h;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.fillStyle = PAL.stage; ctx.fillRect(0, 0, cw, ch);
+  ctx.translate(view.x, view.y); ctx.scale(view.z, view.z);
+  const fill = BG_FILLS[Scene.bg.fill] || BG_FILLS.light;
+  if (fill.pattern) { fill.pattern.setTransform(new DOMMatrix().scale(1 / view.z)); ctx.fillStyle = fill.pattern; ctx.fillRect(0, 0, W, H); }
+  else if (fill.color) { ctx.fillStyle = fill.color; ctx.fillRect(0, 0, W, H); }   // "None": just the outlined canvas
+  const bg = Scene.bg;
+  if (bg.img && bg.show) {
+    const iw = bg.img.naturalWidth, ih = bg.img.naturalHeight, s = Math.min(W / iw, H / ih);
+    ctx.globalAlpha = bg.opacity; ctx.drawImage(bg.img, (W - iw*s) / 2, (H - ih*s) / 2, iw*s, ih*s); ctx.globalAlpha = 1;
+  }
+  ctx.imageSmoothingQuality = 'high';
+  lastLayouts = new Map();
+  for (const o of Scene.objects) lastLayouts.set(o.id, drawObj(ctx, o, true));
+  ctx.save(); ctx.fillStyle = 'rgba(44,32,26,.6)'; ctx.beginPath(); ctx.rect(-1e6, -1e6, 2e6, 2e6); ctx.rect(0, 0, W, H); ctx.fill('evenodd'); ctx.restore();
+  ctx.strokeStyle = 'rgba(205,191,177,.45)'; ctx.lineWidth = 1 / view.z; ctx.strokeRect(0, 0, W, H);
+  const o = sel(); if (o) drawOverlay(ctx, o, lastLayouts.get(o.id));
+  $('#zoomLbl').textContent = `${W} × ${H}px · ${Math.round(view.z * 100)}%`;
+  const hint = $('#hint');
+  if (!G.count()) { hint.hidden = false; hint.textContent = 'No letter images yet. Click Typefaces to add some. Until then, text shows as dashed placeholders.'; }
+  else hint.hidden = true;
+}
+function handlesOf(o, L) {
+  const z = view.z;
+  if (o.type === 'box') {
+    return [{ id: 'rotate', ...boxToWorld(o, L.bw / 2, -30 / z), shape: 'circle' },
+            { id: 'wrap', ...boxToWorld(o, o.wrap > 0 ? o.wrap : L.bw, L.bh / 2), shape: 'square' }];
+  }
+  if (o.type === 'line') return [{ id: 'p1', ...o.p1 }, { id: 'p2', ...o.p2 }];
+  if (o.type === 'arc') return [{ id: 'center', x: o.cx, y: o.cy, shape: 'square' }, { id: 'anchor', x: o.cx + Math.cos(o.start*DEG)*o.r, y: o.cy + Math.sin(o.start*DEG)*o.r }];
+  if (o.type === 'spline') return o.points.map((p, i) => ({ id: 'pt' + i, x: p.x, y: p.y }));
+  return [];
+}
+function drawOverlay(ctx, o, L) {
+  const z = view.z;
+  ctx.save(); ctx.lineWidth = 1.5 / z; ctx.strokeStyle = onCanvas(); ctx.setLineDash([6 / z, 4 / z]);
+  if (o.type === 'box') {
+    ctx.save(); ctx.translate(o.x, o.y); ctx.rotate(o.rotation * DEG);
+    ctx.strokeRect(0, 0, L.bw, L.bh);
+    ctx.setLineDash([]); ctx.beginPath(); ctx.moveTo(L.bw / 2, 0); ctx.lineTo(L.bw / 2, -30 / z); ctx.stroke();
+    ctx.restore();
+  } else {
+    const P = L.tb.pts; ctx.beginPath(); P.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)); ctx.stroke();
+    if (o.type === 'spline') { ctx.globalAlpha = .45; ctx.strokeStyle = onCanvas(); ctx.setLineDash([2 / z, 4 / z]); ctx.beginPath(); o.points.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)); ctx.stroke(); ctx.globalAlpha = 1; }
+    if (o.type === 'arc') { ctx.setLineDash([]); ctx.strokeStyle = onCanvas(); const a = handlesOf(o, L)[1]; ctx.beginPath(); ctx.moveTo(o.cx, o.cy); ctx.lineTo(a.x, a.y); ctx.stroke(); }
+  }
+  if (State.altSel != null) {
+    const p = L.placed.find(q => q.idx === State.altSel);
+    if (p) { ctx.save(); ctx.translate(p.ax, p.ay); ctx.rotate(p.angle); ctx.setLineDash([4 / z, 3 / z]); ctx.strokeStyle = onCanvas(); ctx.lineWidth = 2 / z;
+      ctx.strokeRect(p.rx - 3 / z, p.ry - 3 / z, p.w + 6 / z, p.h + 6 / z); ctx.restore(); }
+  }
+  if (State.kernSel != null) {
+    const p = L.placed.find(q => q.end === State.kernSel);
+    if (p) { ctx.save(); ctx.translate(p.ax, p.ay); ctx.rotate(p.angle); ctx.setLineDash([]); ctx.strokeStyle = onCanvas(); ctx.lineWidth = 2.5 / z;
+      ctx.beginPath(); ctx.moveTo(p.rx + p.w, p.ry - 6 / z); ctx.lineTo(p.rx + p.w, p.ry + p.h + 6 / z); ctx.stroke(); ctx.restore(); }
+  }
+  ctx.setLineDash([]);
+  for (const h of handlesOf(o, L)) {
+    const r = 6 / z; ctx.fillStyle = PAL.cream; ctx.strokeStyle = PAL.ocean; ctx.lineWidth = 1.5 / z; ctx.beginPath();
+    if (h.shape === 'square') ctx.rect(h.x - r, h.y - r, r*2, r*2); else ctx.arc(h.x, h.y, r, 0, Math.PI*2);
+    ctx.fill(); ctx.stroke();
+  }
+  ctx.restore();
+}
+function toWorld(e) { const r = stage.getBoundingClientRect(); return { x: (e.clientX - r.left - view.x) / view.z, y: (e.clientY - r.top - view.y) / view.z }; }
+function hitHandle(o, p) {
+  const L = lastLayouts.get(o.id) || layout(o);
+  const hs = handlesOf(o, L).reverse();
+  return hs.find(h => Math.hypot(h.x - p.x, h.y - p.y) <= 9 / view.z) || null;
+}
+function distToPath(tb, p) {
+  let best = Infinity, bi = 0; const P = tb.pts;
+  for (let i = 1; i < P.length; i++) {
+    const a = P[i-1], b = P[i], dx = b.x - a.x, dy = b.y - a.y, l2 = dx*dx + dy*dy || 1;
+    const t = clamp(((p.x - a.x)*dx + (p.y - a.y)*dy) / l2, 0, 1), d = Math.hypot(a.x + dx*t - p.x, a.y + dy*t - p.y);
+    if (d < best) { best = d; bi = i - 1; }
+  }
+  return { d: best, i: bi };
+}
+function hitGlyph(o, p) {
+  const L = lastLayouts.get(o.id) || layout(o), pad = 2 / view.z;
+  for (const q of L.placed) {
+    const dx = p.x - q.ax, dy = p.y - q.ay, c = Math.cos(q.angle), s = Math.sin(q.angle);
+    const lx = dx*c + dy*s, ly = -dx*s + dy*c;
+    if (lx >= q.rx - pad && lx <= q.rx + q.w + pad && ly >= q.ry - pad && ly <= q.ry + q.h + pad) return q;
+  }
+  return null;
+}
+function hitObject(p) {
+  for (let k = Scene.objects.length - 1; k >= 0; k--) {
+    const o = Scene.objects[k], L = lastLayouts.get(o.id) || layout(o), pad = 4 / view.z;
+    if (o.type === 'box') { const l = boxToLocal(o, p); if (l.x >= -pad && l.y >= -pad && l.x <= L.bw + pad && l.y <= L.bh + pad) return o; continue; }
+    for (const q of L.placed) {
+      const dx = p.x - q.ax, dy = p.y - q.ay, c = Math.cos(q.angle), s = Math.sin(q.angle);
+      const lx = dx*c + dy*s, ly = -dx*s + dy*c;
+      if (lx >= q.rx - pad && lx <= q.rx + q.w + pad && ly >= q.ry - pad && ly <= q.ry + q.h + pad) return o;
+    }
+    if (o.id === Scene.sel && distToPath(L.tb, p).d < 8 / view.z) return o;
+  }
+  return null;
+}
+
+stage.addEventListener('contextmenu', e => e.preventDefault());
+stage.addEventListener('pointerdown', e => {
+  stage.setPointerCapture(e.pointerId);
+  const p = toWorld(e);
+  if (e.button === 1 || e.button === 2 || spaceDown) { drag = { kind: 'pan', sx: e.clientX, sy: e.clientY, vx: view.x, vy: view.y }; return; }
+  const o = sel();
+  if (o) {
+    const h = hitHandle(o, p);
+    if (h) {
+      if (e.altKey && o.type === 'spline' && h.id.startsWith('pt')) {
+        if (o.points.length > 2) { o.points.splice(+h.id.slice(2), 1); commit(); render(); } else toast('A spline needs at least 2 points');
+        return;
+      }
+      drag = { kind: 'handle', id: h.id, o, start: p, orig: clone(o) };
+      if (h.id === 'rotate') { const L = layout(o); drag.a0 = Math.atan2(p.y - (o.y), p.x - (o.x)); drag.ctr = boxToWorld(o, L.bw/2, L.bh/2); drag.a0 = Math.atan2(p.y - drag.ctr.y, p.x - drag.ctr.x); }
+      return;
+    }
+  }
+  const hit = hitObject(p);
+  if (hit && e.altKey) { // Alt+click a letter: cycle through its alternates
+    const q = hitGlyph(hit, p);
+    if (q && variantCount(q.ch, tfFor(hit)) > 1) {
+      if (Scene.sel !== hit.id) { Scene.sel = hit.id; State.kernSel = null; State.altSel = null; }
+      cycleAlt(hit, q.idx, q.ch); State.altSel = q.idx; commit(); buildPanel(); render(); return;
+    }
+  }
+  if (hit) {
+    if (Scene.sel !== hit.id) { Scene.sel = hit.id; State.kernSel = null; State.altSel = null; buildPanel(); }
+    drag = { kind: 'move', o: hit, start: p, orig: clone(hit) }; render(); return;
+  }
+  if (Scene.sel) { Scene.sel = null; State.kernSel = null; State.altSel = null; buildPanel(); render(); }
+  drag = { kind: 'pan', sx: e.clientX, sy: e.clientY, vx: view.x, vy: view.y };
+});
+stage.addEventListener('pointermove', e => {
+  if (!drag) {
+    const p = toWorld(e), o = sel();
+    stage.style.cursor = spaceDown ? 'grab' : (o && hitHandle(o, p)) ? 'pointer' : hitObject(p) ? 'move' : 'default';
+    return;
+  }
+  if (drag.kind === 'pan') { view.x = drag.vx + e.clientX - drag.sx; view.y = drag.vy + e.clientY - drag.sy; stage.style.cursor = 'grabbing'; render(); return; }
+  const p = toWorld(e), o = drag.o, dx = p.x - drag.start.x, dy = p.y - drag.start.y;
+  if (drag.kind === 'move') translateObj(o, drag.orig, dx, dy);
+  else {
+    const id = drag.id;
+    if (id === 'rotate') {
+      let deg = drag.orig.rotation + (Math.atan2(p.y - drag.ctr.y, p.x - drag.ctr.x) - drag.a0) / DEG;
+      deg = ((deg + 180) % 360 + 360) % 360 - 180;
+      if (e.shiftKey) deg = Math.round(deg / 15) * 15;
+      Object.assign(o, { x: drag.orig.x, y: drag.orig.y, rotation: drag.orig.rotation }); setBoxRotation(o, deg);
+    } else if (id === 'wrap') { o.wrap = Math.max(10, Math.round(boxToLocal(o, p).x)); }
+    else if (id === 'p1' || id === 'p2') {
+      let q = { x: p.x, y: p.y };
+      if (e.shiftKey) { const other = id === 'p1' ? o.p2 : o.p1, a = Math.round(Math.atan2(q.y - other.y, q.x - other.x) / (15*DEG)) * 15 * DEG, d = Math.hypot(q.x - other.x, q.y - other.y); q = { x: other.x + Math.cos(a)*d, y: other.y + Math.sin(a)*d }; }
+      o[id] = q;
+    }
+    else if (id === 'center') { o.cx = drag.orig.cx + dx; o.cy = drag.orig.cy + dy; }
+    else if (id === 'anchor') { o.r = Math.max(5, Math.hypot(p.x - o.cx, p.y - o.cy)); let a = Math.atan2(p.y - o.cy, p.x - o.cx) / DEG; if (e.shiftKey) a = Math.round(a / 15) * 15; o.start = Math.round(a * 10) / 10; }
+    else if (id.startsWith('pt')) o.points[+id.slice(2)] = { x: p.x, y: p.y };
+  }
+  render(); syncPanel();
+});
+function endDrag() { if (drag && drag.kind !== 'pan') commit(); drag = null; stage.style.cursor = ''; }
+stage.addEventListener('pointerup', endDrag);
+stage.addEventListener('pointercancel', endDrag);
+stage.addEventListener('dblclick', e => {
+  const p = toWorld(e), o = sel();
+  if (o && o.type === 'box' && hitHandle(o, p)?.id === 'wrap') { o.wrap = 0; commit(); render(); syncPanel(); return; }
+  if (o && o.type === 'spline' && !hitHandle(o, p)) {
+    const L = lastLayouts.get(o.id), r = distToPath(L.tb, p);
+    if (r.d < 10 / view.z) { const seg = L.tb.pts[r.i].seg; o.points.splice(seg + 1, 0, { x: p.x, y: p.y }); commit(); render(); return; }
+  }
+  const hit = hitObject(p);
+  if (hit) { Scene.sel = hit.id; buildPanel(); render(); const ta = $('#textInput'); if (ta) { ta.focus(); ta.select(); } }
+});
+stage.addEventListener('wheel', e => {
+  e.preventDefault();
+  const r = stage.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
+  const f = Math.exp(-e.deltaY * (e.deltaMode === 1 ? 0.05 : 0.0015)), nz = clamp(view.z * f, 0.02, 20);
+  view.x = mx - (mx - view.x) * nz / view.z; view.y = my - (my - view.y) * nz / view.z; view.z = nz; render();
+}, { passive: false });
+new ResizeObserver(resizeStage).observe(stage);
+
+const typing = e => /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) && !(e.target.type === 'range' || e.target.type === 'checkbox');
+window.addEventListener('keydown', e => {
+  const mod = e.ctrlKey || e.metaKey;
+  if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); saveProject(e.shiftKey); return; }
+  if (mod && e.key.toLowerCase() === 'o') { e.preventDefault(); openProject(); return; }
+  if (!$('#glyphModal').hidden || !$('#canvasModal').hidden) { if (e.key === 'Escape') closeModals(); return; }
+  if (typing(e)) { if (e.key === 'Escape') e.target.blur(); return; }
+  if (e.key === ' ') { spaceDown = true; stage.style.cursor = 'grab'; e.preventDefault(); return; }
+  if (mod && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
+  if (mod && e.key.toLowerCase() === 'y') { e.preventDefault(); redo(); return; }
+  const o = sel(); if (!o) return;
+  if (mod && e.key.toLowerCase() === 'd') { e.preventDefault(); duplicate(); return; }
+  if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); removeSel(); return; }
+  if (e.key === 'Escape') { Scene.sel = null; State.kernSel = null; State.altSel = null; buildPanel(); render(); return; }
+  if (e.key === 'Enter') { e.preventDefault(); const ta = $('#textInput'); if (ta) ta.focus(); return; }
+  const arrows = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+  if (arrows[e.key]) { e.preventDefault(); const s = e.shiftKey ? 10 : 1; translateObj(o, clone(o), arrows[e.key][0]*s, arrows[e.key][1]*s); render(); commitSoon(); }
+});
+window.addEventListener('keyup', e => { if (e.key === ' ') { spaceDown = false; stage.style.cursor = ''; } });
+const commitSoon = debounce(commit, 500);
+
+function duplicate() {
+  const o = sel(); if (!o) return; const c = clone(o); c.id = uid();
+  const d = 20 / view.z; translateObj(c, clone(c), d, d);
+  Scene.objects.push(c); Scene.sel = c.id; commit(); buildPanel(); render();
+}
+function removeSel() { const o = sel(); if (!o) return; Scene.objects = Scene.objects.filter(x => x !== o); Scene.sel = null; State.kernSel = null; State.altSel = null; commit(); buildPanel(); render(); }
+function moveLayer(dir) {
+  const o = sel(); if (!o) return; const i = Scene.objects.indexOf(o), j = clamp(i + dir, 0, Scene.objects.length - 1);
+  Scene.objects.splice(i, 1); Scene.objects.splice(j, 0, o); commit(); buildPanel(); render();
+}
+
+/* ================= properties panel ================= */
+let panelFields = [];
+const TYPE_NAMES = { box: 'Box', line: 'Line', arc: 'Arc', spline: 'Spline' };
+function row(label, ...ctrls) { return el('div', { class: 'row' }, el('label', {}, label), ctrls.length > 1 ? el('div', { class: 'pair' }, ...ctrls) : ctrls[0]); }
+function numField(label, min, max, step, get, set) {
+  const r = el('input', { type: 'range', min, max, step }), n = el('input', { type: 'number', step });
+  const upd = () => { const v = get(); r.value = v; n.value = +(+v).toFixed(3); };
+  const apply = v => { v = parseFloat(v); if (!isFinite(v)) return; set(v); upd(); render(); };
+  r.addEventListener('input', () => apply(r.value)); n.addEventListener('input', () => apply(n.value));
+  r.addEventListener('change', commit); n.addEventListener('change', commit);
+  upd(); panelFields.push({ upd, els: [r, n] });
+  return row(label, r, n);
+}
+const prop = (o, k) => [() => o[k], v => { o[k] = v; }];
+function selectField(label, options, get, set) {
+  const s = el('select', {}, ...options.map(([v, t]) => el('option', { value: v }, t)));
+  s.value = get(); s.addEventListener('change', () => { set(s.value); render(); commit(); buildPanel(); });
+  return row(label, s);
+}
+function buildPanel() {
+  const P = $('#panel'); P.innerHTML = ''; panelFields = [];
+  P.append(el('h3', {}, 'Text objects'));
+  if (!Scene.objects.length) P.append(el('p', { class: 'note' }, 'Add text with the + buttons in the toolbar.'));
+  const layers = el('div', { class: 'layers' });
+  for (const o of [...Scene.objects].reverse()) layers.append(el('div', { class: 'layer' + (o.id === Scene.sel ? ' sel' : ''), onclick: () => { Scene.sel = o.id; State.kernSel = null; State.altSel = null; buildPanel(); render(); } },
+    el('span', { class: 't' }, TYPE_NAMES[o.type]), (o.text || '(empty)').replace(/\n/g, ' ↵ ')));
+  P.append(layers);
+  const o = sel();
+  if (!o) {
+    P.append(el('p', { class: 'note', style: 'margin-top:14px' }, 'Click text on the canvas to select it. Drag empty space (or hold Space, or use the right mouse button) to pan, and scroll to zoom.'));
+    return;
+  }
+  P.append(el('h3', {}, 'Text'));
+  const tfSel = el('select', { title: 'Typeface for this text' }, ...Library.list.map(t => el('option', { value: t.id }, t.name + (TF.get(t.id)?.unsaved ? ' •' : ''))));
+  tfSel.value = o.typeface || G.id;
+  tfSel.addEventListener('change', async () => { o.typeface = tfSel.value; await ensureLoaded(o.typeface); commit(); buildPanel(); render(); });
+  P.append(row('Typeface', tfSel));
+  const ta = el('textarea', { id: 'textInput', rows: o.type === 'box' ? 3 : 2, spellcheck: 'false' }); ta.value = o.text;
+  const commitText = debounce(commit, 600);
+  ta.addEventListener('input', () => { o.kerns = remapKerns(o.text, ta.value, o.kerns); o.ligOff = remapKerns(o.text, ta.value, o.ligOff || {}); o.alt = remapKerns(o.text, ta.value, o.alt || {}); o.text = ta.value; render(); buildKernStrip(); buildLigList(); buildAltList(); updateLayerLabel(); commitText(); });
+  P.append(ta);
+  if (o.type !== 'box') P.append(el('p', { class: 'note' }, 'Line breaks become spaces on paths.'));
+
+  P.append(el('h3', {}, 'Size & spacing'));
+  P.append(numField('Font size', 4, Math.max(400, Math.round(Math.max(Scene.canvas.w, Scene.canvas.h) / 2)), 1, ...prop(o, 'fontSize')));
+  P.append(numField('Tracking', -0.4, 1, 0.005, ...prop(o, 'tracking')));
+  P.append(numField('Word gap', 0, 2, 0.01, ...prop(o, 'wordGap')));
+  if (o.type === 'box') P.append(numField('Line height', 0.5, 3, 0.01, ...prop(o, 'lineHeight')));
+  P.append(numField('Stretch X %', 10, 400, 1, ...prop(o, 'stretchX')));
+  P.append(numField('Stretch Y %', 10, 400, 1, ...prop(o, 'stretchY')));
+
+  P.append(el('h3', {}, 'Layout'));
+  P.append(selectField('Align', o.type === 'arc'
+      ? [['start', 'Start at anchor'], ['center', 'Centered on anchor'], ['end', 'End at anchor']]
+      : [['start', 'Start / left'], ['center', 'Center'], ['end', 'End / right']], ...prop(o, 'align')));
+  if (o.type === 'box') {
+    P.append(numField('Rotation°', -180, 180, 0.5, () => o.rotation, v => setBoxRotation(o, v)));
+    P.append(numField('Wrap width', 0, Scene.canvas.w, 1, ...prop(o, 'wrap')));
+    P.append(el('p', { class: 'note' }, 'Wrap width 0 = no wrapping. Drag the square handle to set it; double-click it to turn wrapping off.'));
+  } else {
+    if (o.type === 'line') {
+      P.append(numField('Angle°', -180, 180, 0.5, () => Math.round(Math.atan2(o.p2.y - o.p1.y, o.p2.x - o.p1.x) / DEG * 10) / 10,
+        v => { const d = Math.hypot(o.p2.x - o.p1.x, o.p2.y - o.p1.y); o.p2 = { x: o.p1.x + Math.cos(v*DEG)*d, y: o.p1.y + Math.sin(v*DEG)*d }; }));
+      P.append(numField('Length', 10, Math.max(Scene.canvas.w, Scene.canvas.h) * 1.5, 1, () => Math.round(Math.hypot(o.p2.x - o.p1.x, o.p2.y - o.p1.y)),
+        v => { const a = Math.atan2(o.p2.y - o.p1.y, o.p2.x - o.p1.x); o.p2 = { x: o.p1.x + Math.cos(a)*v, y: o.p1.y + Math.sin(a)*v }; }));
+    }
+    if (o.type === 'arc') {
+      P.append(numField('Radius', 5, Math.max(Scene.canvas.w, Scene.canvas.h), 1, () => Math.round(o.r), v => { o.r = Math.max(1, v); }));
+      P.append(numField('Anchor angle°', -180, 180, 0.5, () => o.start, v => { o.start = v; }));
+      const cb = el('input', { type: 'checkbox' }); cb.checked = o.flip;
+      cb.addEventListener('change', () => { o.flip = cb.checked; o.start = ((o.start + 360) % 360) - 180; if (o.start > 180) o.start -= 360; render(); commit(); syncPanel(); });
+      P.append(row('Inside / bottom', cb));
+    }
+    P.append(numField('Shift along', -2000, 2000, 1, ...prop(o, 'offset')));
+    P.append(numField('Lift off path', -1.5, 1.5, 0.01, ...prop(o, 'baselineShift')));
+    if (o.type === 'spline') P.append(el('p', { class: 'note' }, 'Drag the points to shape the curve. Double-click the curve to add a point, and Alt-click a point to remove it.'));
+    if (o.type === 'arc') P.append(el('p', { class: 'note' }, 'Drag the square to move the circle. Drag the round anchor to set the radius and where the text sits. Hold Shift to snap.'));
+  }
+
+  P.append(el('h3', {}, 'Color'));
+  P.append(selectField('Mode', [['native', 'Native image colors'], ['tint', 'Recolor']], ...prop(o, 'colorMode')));
+  if (o.colorMode === 'tint') {
+    const c = el('input', { type: 'color' }); c.value = o.color;
+    c.addEventListener('input', () => { o.color = c.value; render(); }); c.addEventListener('change', commit);
+    const swatches = ['#5fd13a', '#e8452c', '#2f7de1', '#f2c230', '#a23be0', '#ff7ab8', '#ffffff', '#222222'].map(h =>
+      el('button', { class: 'small', title: h, style: `background:${h};width:20px;height:20px;padding:0`, onclick: () => { o.color = h; c.value = h; render(); commit(); } }));
+    P.append(row('Color', el('div', { class: 'pair', style: 'flex-wrap:wrap' }, c, ...swatches)));
+    P.append(numField('Shading', 0, 1.6, 0.01, ...prop(o, 'tintStrength')));
+    P.append(numField('Brightness', -0.5, 0.5, 0.01, ...prop(o, 'tintBright')));
+    P.append(el('p', { class: 'note' }, 'The letters are turned grayscale, then colored so their original shading and highlights stay.'));
+  }
+
+  P.append(el('div', { id: 'altbox' }));
+  buildAltList();
+  P.append(el('div', { id: 'ligbox' }));
+  buildLigList();
+
+  P.append(el('h3', {}, 'Letter kerning'));
+  P.append(el('p', { class: 'note' }, 'Click a letter to adjust the gap after it.'));
+  P.append(el('div', { class: 'kstrip', id: 'kstrip' }));
+  P.append(el('div', { id: 'kctl' }));
+  buildKernStrip();
+
+  P.append(el('h3', {}, 'Object'));
+  P.append(el('div', { class: 'btns' },
+    el('button', { onclick: duplicate, title: 'Ctrl+D' }, 'Duplicate'),
+    el('button', { onclick: () => moveLayer(1) }, 'Forward'),
+    el('button', { onclick: () => moveLayer(-1) }, 'Back'),
+    el('button', { class: 'danger', onclick: removeSel, title: 'Delete key' }, 'Delete')));
+}
+function updateLayerLabel() {
+  const items = document.querySelectorAll('.layer'); const objs = [...Scene.objects].reverse();
+  items.forEach((it, i) => { const o = objs[i]; if (o) it.lastChild.textContent = (o.text || '(empty)').replace(/\n/g, ' ↵ '); });
+}
+function buildKernStrip() {
+  const o = sel(), strip = $('#kstrip'), ctl = $('#kctl'); if (!o || !strip) return;
+  strip.innerHTML = ''; ctl.innerHTML = '';
+  const us = units(o.text, 0, o);
+  if (State.kernSel != null && !us.slice(0, -1).some(u => u.end === State.kernSel)) State.kernSel = null;
+  us.slice(0, -1).forEach(u => {
+    const i = u.end, ch = u.s;
+    const b = el('button', { class: (o.kerns[i] ? 'k ' : '') + (State.kernSel === i ? 'on' : ''), title: `Gap after "${ch}"`, style: ch.length > 1 ? 'padding:1px 4px;text-decoration:underline' : '' }, ch === ' ' ? '␣' : ch === '\n' ? '↵' : ch);
+    b.addEventListener('click', () => { State.kernSel = State.kernSel === i ? null : i; buildKernStrip(); render(); });
+    strip.append(b);
+  });
+  if (State.kernSel != null) {
+    const i = State.kernSel, label = us.find(u => u.end === i).s;
+    const f = numField(`After "${label}"`, -0.6, 0.6, 0.005, () => o.kerns[i] || 0, v => { if (v) o.kerns[i] = v; else delete o.kerns[i]; });
+    ctl.append(f, el('div', { class: 'btns' },
+      el('button', { class: 'small', onclick: () => { delete o.kerns[i]; commit(); buildKernStrip(); render(); } }, 'Reset gap'),
+      el('button', { class: 'small', onclick: () => { o.kerns = {}; commit(); buildKernStrip(); render(); } }, 'Reset all')));
+    f.querySelectorAll('input').forEach(inp => inp.addEventListener('change', () => buildKernStrip()));
+  }
+}
+function setAlt(o, idx, v) { if (v) o.alt[idx] = v; else delete o.alt[idx]; }
+function cycleAlt(o, idx, ch) { const n = variantCount(ch, tfFor(o)); setAlt(o, idx, (((o.alt[idx] || 0) + 1) % n)); }
+function buildAltList() {
+  const o = sel(), box = $('#altbox'); if (!o || !box) return;
+  box.innerHTML = '';
+  const occ = units(o.text, 0, o).filter(u => variantCount(u.s, tfFor(o)) > 1);
+  if (!occ.length) { if (State.altSel != null) { State.altSel = null; render(); } return; }
+  if (State.altSel != null && !occ.some(u => u.idx === State.altSel)) State.altSel = null;
+  const done = () => { render(); commit(); buildAltList(); };
+  box.append(el('h3', {}, 'Alternate letters'),
+    el('p', { class: 'note' }, 'Click a letter to pick its version. Shortcut: Alt+click a letter on the canvas to cycle through its versions.'));
+  const list = el('div', { class: 'kstrip' });
+  for (const u of occ) {
+    const k = u.idx;
+    const b = el('button', { class: (State.altSel === k ? 'on' : (u.v ? 'k' : '')), style: 'padding:1px 6px', title: u.v ? `Alternate ${u.v}` : 'Standard' },
+      u.s, u.v ? el('sup', {}, String(u.v)) : null);
+    b.addEventListener('click', () => { State.altSel = State.altSel === k ? null : k; buildAltList(); render(); });
+    list.append(b);
+  }
+  box.append(list);
+  if (State.altSel != null) {
+    const u = occ.find(q => q.idx === State.altSel), n = variantCount(u.s, tfFor(o));
+    const picker = el('div', { class: 'kstrip', style: 'gap:4px' });
+    for (let v = 0; v < n; v++) {
+      const g = getVariant(u.s, v, tfFor(o)), c = thumb(g, 34);
+      c.style.cssText = 'width:34px;height:34px;display:block';
+      picker.append(el('button', { class: u.v === v ? 'on' : '', title: v ? `Alternate ${v}` : 'Standard', style: 'padding:2px',
+        onclick: () => { setAlt(o, u.idx, v); done(); } }, c));
+    }
+    box.append(picker);
+  }
+  box.append(el('div', { class: 'btns' },
+    el('button', { class: 'small', title: 'Pick a random version for every letter that has alternates', onclick: () => {
+      let prev = {};
+      for (const u of occ) { const n = variantCount(u.s, tfFor(o)); let v = Math.floor(Math.random() * n); if (n > 1 && v === prev[u.s]) v = (v + 1) % n; prev[u.s] = v; setAlt(o, u.idx, v); }
+      done(); } }, 'Shuffle'),
+    el('button', { class: 'small', onclick: () => { occ.forEach(u => setAlt(o, u.idx, 0)); done(); } }, 'All standard')));
+}
+function buildLigList() {
+  const o = sel(), box = $('#ligbox'); if (!o || !box) return;
+  box.innerHTML = '';
+  if (!ligList(tfFor(o)).length) return;
+  const occ = units(o.text, 0, o, true).filter(u => u.s.length > 1);
+  const toggle = (k, on) => { if (on) delete o.ligOff[k]; else o.ligOff[k] = true; };
+  const done = () => { render(); commit(); buildLigList(); buildKernStrip(); buildAltList(); };
+  const cb = el('input', { type: 'checkbox' }); cb.checked = o.ligatures !== false;
+  cb.addEventListener('change', () => { o.ligatures = cb.checked; done(); });
+  box.append(el('h3', {}, 'Ligatures'), row('Use ligatures', cb));
+  if (o.ligatures === false) return;
+  if (!occ.length) { box.append(el('p', { class: 'note' }, `None in this text. Available: ${ligList(tfFor(o)).join(' ')}`)); return; }
+  box.append(el('p', { class: 'note' }, 'Click one to switch between the ligature and separate letters.'));
+  const list = el('div', { class: 'kstrip' });
+  for (const u of occ) {
+    const k = u.idx, on = !o.ligOff[k];
+    const ctx = o.text.slice(Math.max(0, k - 3), k).replace(/\n/g, ' ') + '[' + u.s + ']' + o.text.slice(k + u.s.length, k + u.s.length + 3).replace(/\n/g, ' ');
+    list.append(el('button', { class: on ? 'on' : '', style: 'padding:1px 6px', title: on ? 'Using the ligature. Click for separate letters' : 'Separate letters. Click to use the ligature',
+      onclick: () => { toggle(k, !on); done(); } }, ctx));
+  }
+  box.append(list, el('div', { class: 'btns' },
+    el('button', { class: 'small', onclick: () => { occ.forEach(u => toggle(u.idx, true)); done(); } }, 'All ligatures'),
+    el('button', { class: 'small', onclick: () => { occ.forEach(u => toggle(u.idx, false)); done(); } }, 'All separate')));
+}
+function syncPanel() { for (const f of panelFields) if (!f.els.includes(document.activeElement)) f.upd(); }
+
+/* ================= glyph manager UI ================= */
+let gSel = null, gSelV = 0;
+function openModal(id) { $(id).hidden = false; }
+function closeModals() { document.querySelectorAll('.modal-back').forEach(m => m.hidden = true); buildPanel(); render(); }
+document.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', closeModals));
+document.querySelectorAll('.modal-back').forEach(m => m.addEventListener('pointerdown', e => { if (e.target === m) closeModals(); }));
+
+function thumb(g, size = 52) {
+  const c = el('canvas', { width: size * 2, height: size * 2 }); const x = c.getContext('2d');
+  if (g) { const s = Math.min(c.width / g.canvas.width, c.height / g.canvas.height) * 0.92, w = g.canvas.width * s, h = g.canvas.height * s;
+    x.imageSmoothingQuality = 'high'; x.drawImage(g.canvas, (c.width - w) / 2, (c.height - h) / 2, w, h); }
+  return c;
+}
+function refreshGlyphUI() {
+  ['#gImport', '#gAddSlot', '#gAddLig', '#gClear', '#tfRename', '#tfDelete', '#tfSaveAs'].forEach(s => { const b = $(s); if (b) b.disabled = G.id === '_boot'; });
+  const slots = G.slots(), have = slots.filter(s => G.glyphs[s]).length;
+  $('#glyphBadge').textContent = `${have}/${slots.length}`;
+  if ($('#glyphModal').hidden) return;
+  syncTfSelect(); updateFolderUI();
+  $('#glyphCount').textContent = `${have} of ${slots.length} characters assigned`;
+  const grid = $('#glyphGrid'); grid.innerHTML = '';
+  for (const ch of slots) {
+    const g = G.glyphs[ch];
+    const t = el('div', { class: 'tile' + (g ? '' : ' empty') + (gSel === ch ? ' sel' : ''), draggable: g ? 'true' : 'false', title: g ? `${ch}: ${g.name}` : `${ch}: click or drop an image` },
+      el('span', { class: 'ch' }, ch), g ? thumb(g) : el('span', { class: 'big' }, ch), G.alts[ch]?.length ? el('span', { class: 'altc', title: 'alternates' }, '+' + G.alts[ch].length) : null);
+    t.addEventListener('click', async () => {
+      if (g) { if (gSel !== ch) gSelV = 0; gSel = ch; refreshGlyphUI(); return; }
+      if (!needTypeface()) return;
+      const [f] = await pickFiles(false); if (!f) return;
+      try { await assignGlyph(ch, f, f.name); gSel = ch; typefaceEdited(); refreshGlyphUI(); render(); } catch (e) { toast('Could not read that image'); }
+    });
+    t.addEventListener('dragstart', e => { e.dataTransfer.setData('text/x-ibt-slot', ch); e.dataTransfer.effectAllowed = 'move'; });
+    t.addEventListener('dragover', e => { e.preventDefault(); e.stopPropagation(); t.classList.add('over'); });
+    t.addEventListener('dragleave', () => t.classList.remove('over'));
+    t.addEventListener('drop', async e => {
+      e.preventDefault(); e.stopPropagation(); t.classList.remove('over'); hideDrop();
+      const files = [...e.dataTransfer.files], slot = e.dataTransfer.getData('text/x-ibt-slot'), tray = e.dataTransfer.getData('text/x-ibt-tray');
+      // an image dropped on an empty tile becomes the standard version; on a filled tile it becomes an alternate
+      const place = async (blob, name) => { await assignGlyph(ch, blob, name, null, G.glyphs[ch] ? nextAltN(ch) : null); };
+      try {
+        if (tray) { // check our own drags first: the browser also attaches the dragged thumbnail as a file
+          const it = G.tray.find(x => x.id === tray); if (!it) return;
+          await place(it.blob, it.name); G.tray = G.tray.filter(x => x !== it); URL.revokeObjectURL(it.url);
+          if (G.alts[ch]?.length) { gSel = ch; gSelV = variantCount(ch) - 1; typefaceEdited(); refreshGlyphUI(); buildPanel(); render(); toast(`Added as an alternate for “${ch}”`); return; }
+        } else if (slot) {
+          if (slot === ch) return;
+          const a = G.glyphs[slot], b = G.glyphs[ch];
+          if (b) G.glyphs[slot] = b; else delete G.glyphs[slot];
+          const aa = G.alts[slot], ba = G.alts[ch]; if (ba) G.alts[slot] = ba; else delete G.alts[slot]; if (aa) G.alts[ch] = aa; else delete G.alts[ch];
+          G.glyphs[ch] = a; Tint.clear(); G.version++;
+        } else if (files.length) {
+          const had = !!G.glyphs[ch];
+          for (const fl of files) await place(fl, fl.name);
+          if (had) toast(`Added ${files.length} alternate${files.length > 1 ? 's' : ''} for “${ch}”`);
+        }
+        gSel = ch; gSelV = 0; typefaceEdited(); refreshGlyphUI(); buildPanel(); render();
+      } catch (err) { toast('Could not read that image'); }
+    });
+    grid.append(t);
+  }
+  const tray = $('#tray'); tray.innerHTML = '';
+  if (!G.tray.length) tray.append(el('span', { class: 'note' }, 'Nothing here. Files whose names could not be matched to a character will show up here.'));
+  for (const it of G.tray) {
+    const d = el('div', { class: 'ti', draggable: 'true', title: it.name + ' (drag onto a tile, double-click to discard)' }, el('img', { src: it.url, alt: '', draggable: 'false' }), it.name);
+    d.addEventListener('dragstart', e => { e.dataTransfer.setData('text/x-ibt-tray', it.id); e.dataTransfer.effectAllowed = 'move'; });
+    d.addEventListener('dblclick', () => { G.tray = G.tray.filter(x => x !== it); URL.revokeObjectURL(it.url); typefaceEdited(); refreshGlyphUI(); });
+    tray.append(d);
+  }
+  buildGlyphEditor(); drawPreview();
+}
+function buildGlyphEditor() {
+  const box = $('#gEdit'); box.innerHTML = '';
+  const std = gSel && G.glyphs[gSel];
+  if (!std) { box.append(el('p', { class: 'note' }, 'Click a tile to adjust it.')); return; }
+  const n = variantCount(gSel);
+  if (gSelV >= n) gSelV = 0;
+  const g = getVariant(gSel, gSelV);
+  const big = el('canvas', { id: 'gBig', class: 'checker' }); box.append(big);
+  const changed = () => { G.version++; typefaceEdited(); refreshGlyphUI(); buildPanel(); render(); };
+  const save = () => { G.version++; typefaceEdited(); drawBig(); drawPreview(); render(); };
+  const f = (label, min, max, step, key, mul = 1) => {
+    const r = el('input', { type: 'range', min, max, step, value: g[key] * mul }), nn = el('input', { type: 'number', step, value: +(g[key] * mul).toFixed(3) });
+    const set = v => { v = parseFloat(v); if (!isFinite(v)) return; g[key] = v / mul; r.value = v; nn.value = v; save(); };
+    r.addEventListener('input', () => set(r.value)); nn.addEventListener('input', () => set(nn.value));
+    return row(label, r, nn);
+  };
+  // versions strip: standard + alternates, with an add target
+  const strip = el('div', { class: 'kstrip', style: 'gap:4px;align-items:center' });
+  for (let v = 0; v < n; v++) {
+    const c = thumb(getVariant(gSel, v), 30); c.style.cssText = 'width:30px;height:30px;display:block';
+    strip.append(el('button', { class: gSelV === v ? 'on' : '', style: 'padding:2px', title: v ? `Alternate ${v}` : 'Standard', onclick: () => { gSelV = v; buildGlyphEditor(); } }, c));
+  }
+  const addAlt = async files => {
+    let next = Math.max(0, ...(G.alts[gSel] || []).map(a => a.altN)) + 1;
+    for (const fl of files) { try { await assignGlyph(gSel, fl, fl.name, null, next++); } catch (e) { toast('Could not read ' + fl.name); } }
+    gSelV = variantCount(gSel) - 1; changed();
+  };
+  const addBtn = el('button', { class: 'small', title: 'Add alternate images for this character (or drop images / Unassigned items here)',
+    onclick: async () => { const fs = await pickFiles(true); if (fs.length) addAlt(fs); } }, '+ Alternate');
+  strip.append(addBtn);
+  strip.addEventListener('dragover', e => { e.preventDefault(); e.stopPropagation(); strip.style.outline = '2px dashed var(--accent)'; });
+  strip.addEventListener('dragleave', () => { strip.style.outline = ''; });
+  strip.addEventListener('drop', async e => {
+    e.preventDefault(); e.stopPropagation(); strip.style.outline = ''; hideDrop();
+    const files = [...e.dataTransfer.files], tray = e.dataTransfer.getData('text/x-ibt-tray');
+    if (tray) { const it = G.tray.find(x => x.id === tray); if (!it) return; G.tray = G.tray.filter(x => x !== it); URL.revokeObjectURL(it.url); addAlt([new File([it.blob], it.name, { type: it.blob.type })]); }
+    else if (files.length) addAlt(files);
+  });
+  box.append(el('p', { class: 'note', style: 'margin-bottom:2px' }, `“${gSel}” versions (${gSelV ? 'alternate ' + gSelV : 'standard'}): ${g.name}`), strip,
+    f('Scale %', 30, 200, 1, 'scale', 100), f('Baseline', -0.6, 0.6, 0.005, 'baseline'), f('Space left', -0.5, 0.5, 0.005, 'lsb'), f('Space right', -0.5, 0.5, 0.005, 'rsb'),
+    el('div', { class: 'btns' },
+      el('button', { onclick: async () => { const [fl] = await pickFiles(false); if (!fl) return;
+        try { await assignGlyph(gSel, fl, fl.name, { scale: g.scale, baseline: g.baseline, lsb: g.lsb, rsb: g.rsb }, gSelV ? g.altN : null); changed(); } catch (e) { toast('Could not read that image'); } } }, 'Replace…'),
+      gSelV ? el('button', { title: 'Use this version when you type the letter', onclick: () => {
+        const list = G.alts[gSel], i = gSelV - 1, a = list[i]; const s = G.glyphs[gSel];
+        s.altN = a.altN; delete a.altN; list[i] = s; G.glyphs[gSel] = a; gSelV = 0; Tint.clear(); changed(); } }, 'Make standard') : null,
+      el('button', { title: 'Move this image to Unassigned', onclick: async () => {
+        await addToTray(g.blob, g.name);
+        if (gSelV) G.alts[gSel].splice(gSelV - 1, 1); else delete G.glyphs[gSel];
+        promoteAlts(); gSelV = 0; changed(); } }, 'Unassign'),
+      el('button', { onclick: () => { Object.assign(g, { scale: 1, baseline: 0, lsb: 0, rsb: 0 }); changed(); } }, 'Reset'),
+      !UPPER.includes(gSel) && !LOWER.includes(gSel) ? el('button', { class: 'danger', onclick: () => { delete G.glyphs[gSel]; delete G.alts[gSel]; G.extras = G.extras.filter(c => c !== gSel); gSel = null; changed(); } }, 'Delete slot') : null));
+  function drawBig() {
+    const W = big.clientWidth || 300, H = 150; big.width = W * dpr; big.height = H * dpr;
+    const x = big.getContext('2d'); x.scale(dpr, dpr);
+    const o = Object.assign(defaults(), { typeface: G.id, type: 'box', x: 0, y: 0, rotation: 0, wrap: 0, fontSize: 70, text: 'Hx' + gSel + 'xH', tracking: 0.04, alt: gSelV ? { 2: gSelV } : {} });
+    const L = layout(o); o.x = (W - L.bw) / 2; o.y = (H - L.bh) / 2 + 6;
+    const by = o.y + 70;
+    x.strokeStyle = 'rgba(140,195,230,.6)'; x.beginPath(); x.moveTo(0, by); x.lineTo(W, by); x.stroke();
+    x.strokeStyle = 'rgba(140,195,230,.25)'; x.beginPath(); x.moveTo(0, by - 70 * G.settings.xh); x.lineTo(W, by - 70 * G.settings.xh); x.moveTo(0, by - 70); x.lineTo(W, by - 70); x.stroke();
+    drawObj(x, o, true);
+  }
+  requestAnimationFrame(drawBig);
+}
+function drawPreview() {
+  const c = $('#gPreview'); if (!c || $('#glyphModal').hidden) return;
+  const W = c.clientWidth || 300, H = 110; c.width = W * dpr; c.height = H * dpr;
+  const x = c.getContext('2d'); x.scale(dpr, dpr);
+  const o = Object.assign(defaults(), { typeface: G.id, type: 'box', x: 8, y: 0, rotation: 0, wrap: W - 16, fontSize: 40, text: $('#gPrevText').value });
+  const L = layout(o); o.y = Math.max(4, (H - L.bh) / 2); drawObj(x, o, true);
+}
+$('#gPrevText').addEventListener('input', drawPreview);
+$('#gImport').addEventListener('click', async () => { const fs = await pickFiles(true); if (fs.length) importFiles(fs); });
+$('#gAddSlot').addEventListener('click', () => {
+  if (!needTypeface()) return;
+  const v = prompt('Character(s) to add as new slots (e.g. 0123456789!?.,&):'); if (!v) return;
+  for (const ch of [...v]) if (ch.trim() && !G.slots().includes(ch)) G.extras.push(ch);
+  typefaceEdited(); refreshGlyphUI();
+});
+$('#gAddLig').addEventListener('click', () => {
+  if (!needTypeface()) return;
+  const v = prompt('Ligatures to add, separated by spaces (case sensitive), e.g.:  tt TT Th oo'); if (!v) return;
+  let added = 0;
+  for (const t of v.split(/[\s,]+/)) if (t.length > 1 && !G.slots().includes(t)) { G.extras.push(t); added++; }
+  if (!added) toast('Nothing added. A ligature needs 2 or more characters and no spaces.');
+  typefaceEdited(); refreshGlyphUI();
+});
+$('#gClear').addEventListener('click', () => {
+  if (!confirm(`Remove all images and extra slots from “${G.name}”? This cannot be undone.`)) return;
+  G.glyphs = {}; G.alts = {}; G.extras = []; G.tray.forEach(t => URL.revokeObjectURL(t.url)); G.tray = []; gSel = null; Tint.clear(); G.version++;
+  typefaceEdited(); refreshGlyphUI(); render();
+});
+function bindSetting(rangeId, numId, key, mul = 1, after) {
+  const r = $(rangeId), n = numId && $(numId);
+  const upd = () => { r.value = G.settings[key] * mul; if (n) n.value = +(G.settings[key] * mul).toFixed(3); };
+  const set = v => { v = parseFloat(v); if (!isFinite(v)) return; G.settings[key] = v / mul; upd(); G.version++; typefaceEdited(); (after || (() => { drawPreview(); render(); }))(); };
+  r.addEventListener('input', () => set(r.value)); if (n) n.addEventListener('input', () => set(n.value));
+  return upd;
+}
+const reprocessSoon = debounce(reprocessAll, 350);
+const heightsChanged = () => { buildGlyphEditor(); drawPreview(); render(); };
+const settingUpdaters = [
+  bindSetting('#sXh', '#sXhN', 'xh', 1, heightsChanged),
+  bindSetting('#sAsc', '#sAscN', 'asc', 1, heightsChanged),
+  bindSetting('#sDesc', '#sDescN', 'desc', 1, heightsChanged),
+  bindSetting('#sTol', '#sTolN', 'tol', 1, reprocessSoon),
+];
+const SIZE_NOTES = {
+  auto: 'Each character gets a height and position that fits its shape: e and o sit at x-height, f and h reach up, g and y hang below, a period sits small on the baseline, a hyphen floats at mid-height. Fine-tune with the sliders below.',
+  original: 'Uses how big each letter is in its image. Use this only if all images were exported at the same scale. If every image is also the same canvas size, each letter keeps its position on that canvas too.',
+  same: 'Every character is scaled to the same height.'
+};
+function syncSizeMode() { $('#sSizeMode').value = G.settings.sizeMode; $('#sSizeNote').textContent = SIZE_NOTES[G.settings.sizeMode]; }
+$('#sSizeMode').addEventListener('change', e => { G.settings.sizeMode = e.target.value; G.version++; typefaceEdited(); syncSizeMode(); heightsChanged(); });
+$('#sBgMode').addEventListener('change', e => { G.settings.bgMode = e.target.value; typefaceEdited(); reprocessAll(); });
+$('#sKey').addEventListener('change', e => { G.settings.keyMethod = e.target.value; typefaceEdited(); reprocessAll(); });
+$('#sKern').addEventListener('input', e => { G.settings.kernText = e.target.value; parseKern(); typefaceEdited(); drawPreview(); render(); });
+function syncGlyphSettings() {
+  settingUpdaters.forEach(u => u());
+  syncSizeMode(); $('#sBgMode').value = G.settings.bgMode; $('#sKey').value = G.settings.keyMethod; $('#sKern').value = G.settings.kernText;
+}
+$('#bGlyphs').addEventListener('click', () => { openModal('#glyphModal'); syncGlyphSettings(); refreshGlyphUI(); });
+
+/* ---------- typeface library controls ---------- */
+function syncTfSelect() {
+  const s = $('#tfSelect'); s.innerHTML = '';
+  for (const t of Library.list) s.append(el('option', { value: t.id }, t.name + (TF.get(t.id)?.unsaved ? ' •' : '')));
+  s.value = G.id;
+  $('#tfDelete').disabled = Library.list.length < 2; updateTfSaveButtons();
+}
+$('#tfSelect').addEventListener('change', e => openTypeface(e.target.value));
+$('#tfNew').addEventListener('click', async () => {
+  const name = prompt('Name for the new typeface:', uniqueName('New Typeface')); if (!name || !name.trim()) return;
+  const T = newTypeface(uid(), uniqueName(name.trim()));
+  const where = await keepTypeface(T, await packTypeface(T), 'this session');
+  await openTypeface(T.id);
+  toast(`Created “${T.name}”` + (where === 'folder' ? ` in your Typefaces folder.` : ' for this session (no Typefaces folder linked).') + ' Import its letter images to fill it in.');
+});
+$('#tfRename').addEventListener('click', async () => {
+  if (G.id === '_boot') return;
+  const name = prompt('Rename typeface:', G.name); if (!name || !name.trim() || name.trim() === G.name) return;
+  const newName = uniqueName(name.trim()), old = fileOf(G.id);
+  if (old && await folderPermission(true)) {   // rewrite the saved file under the new name (unsaved letter edits stay unsaved)
+    const pkg = JSON.parse(await (await (await Folder.handle.getFileHandle(old)).getFile()).text());
+    pkg.name = newName;
+    const fname = safeFileName(newName) + '.IBtypeface';
+    const fh = await Folder.handle.getFileHandle(fname, { create: true });
+    const w = await fh.createWritable(); await w.write(new Blob([JSON.stringify(pkg)], { type: 'application/json' })); await w.close();
+    if (fname !== old) { await Folder.handle.removeEntry(old); delete Folder.index[old]; }
+    const f = await fh.getFile(); Folder.index[fname] = { id: G.id, name: newName, lastModified: f.lastModified, size: f.size, cached: true };
+  } else { const s = Library.session.find(x => x.id === G.id); if (s) s.name = newName; }
+  G.name = newName;
+  const d = await DB.get('tf:' + G.id); if (d) { d.name = newName; await DB.set('tf:' + G.id, d); }
+  rebuildList(); saveFolderState(); syncTfSelect(); buildPanel(); updateTitle();
+});
+$('#tfDelete').addEventListener('click', async () => {
+  if (G.id === '_boot') return;
+  const fname = fileOf(G.id), used = Scene.objects.filter(o => o.typeface === G.id).length;
+  let msg = fname ? `Delete “${fname}” from your Typefaces folder? This cannot be undone.` : `Remove “${G.name}” from this session?`;
+  if (G.unsaved) msg = `“${G.name}” has unsaved changes.\n\n` + msg;
+  if (used) msg += `\n\n${used} text object(s) use it and will switch to another typeface.`;
+  if (!confirm(msg)) return;
+  const gone = G.id;
+  if (fname && !(await folderPermission(true))) { toast('The Typefaces folder could not be reached'); return; }
+  try { await removeTypefaceFile(gone); } catch (e) { console.warn(e); toast('Could not delete the file'); return; }
+  const next = Library.list[0]?.id || null;
+  Scene.objects.forEach(o => { if (o.typeface === gone) o.typeface = next || '_boot'; });
+  commit(); await openTypeface(next);
+});
+$('#tfSave').addEventListener('click', () => saveTypeface(G));
+$('#tfSaveAs').addEventListener('click', saveTypefaceAs);
+$('#tfRevert').addEventListener('click', () => revertTypeface(G.id));
+$('#tfImport').addEventListener('click', async () => { const r = await pickOpenFile('.IBtypeface', 'Image Based Text typeface'); if (r) importTypefaceFile(r.file); });
+
+/* drag & drop of files anywhere = glyph import */
+let dropDepth = 0;
+const hideDrop = () => { dropDepth = 0; $('#dropOverlay').classList.remove('on'); };
+const internalDrag = e => [...e.dataTransfer.types].some(t => t.startsWith('text/x-ibt-'));
+window.addEventListener('dragenter', e => { if (!internalDrag(e) && [...e.dataTransfer.types].includes('Files')) { dropDepth++; $('#dropOverlay').classList.add('on'); } });
+window.addEventListener('dragleave', () => { if (--dropDepth <= 0) hideDrop(); });
+window.addEventListener('dragover', e => e.preventDefault());
+window.addEventListener('drop', e => {
+  e.preventDefault(); hideDrop();
+  if (internalDrag(e)) return;
+  const files = [...e.dataTransfer.files]; if (!files.length) return;
+  const isPkg = fl => /\.ibtypeface$/i.test(fl.name);
+  const proj = files.find(fl => /\.ibtext$/i.test(fl.name));
+  if (proj) { openProjectFile(proj); return; }
+  const pkgs = files.filter(isPkg), imgs = files.filter(fl => !isPkg(fl));
+  (async () => { for (const p of pkgs) await importTypefaceFile(p);
+    if (imgs.length) { openModal('#glyphModal'); syncGlyphSettings(); refreshGlyphUI(); importFiles(imgs); } })();
+});
+
+/* ================= canvas dialog ================= */
+function syncCanvasUI() {
+  $('#cW').value = Scene.canvas.w; $('#cH').value = Scene.canvas.h;
+  $('#cPreset').value = [...$('#cPreset').options].some(op => op.value === `${Scene.canvas.w}x${Scene.canvas.h}`) ? `${Scene.canvas.w}x${Scene.canvas.h}` : '';
+  $('#cBgOp').value = Scene.bg.opacity; $('#cBgShow').checked = Scene.bg.show;
+  const sf = $('#cFill'); if (!sf.options.length) for (const k in BG_FILLS) sf.append(el('option', { value: k }, BG_FILLS[k].label));
+  sf.value = BG_FILLS[Scene.bg.fill] ? Scene.bg.fill : 'light';
+  $('#cBgName').textContent = Scene.bg.img ? `Background: ${Scene.bg.name} (${Scene.bg.img.naturalWidth} × ${Scene.bg.img.naturalHeight})` : 'No background image (blank canvas).';
+  $('#cBgFit').disabled = $('#cBgClear').disabled = !Scene.bg.img;
+}
+function setCanvasSize(w, h) {
+  w = clamp(Math.round(w) || 16, 16, 16000); h = clamp(Math.round(h) || 16, 16, 16000);
+  Scene.canvas = { w, h }; commit(); syncCanvasUI(); fitView(); buildPanel();
+}
+$('#bCanvas').addEventListener('click', () => { syncCanvasUI(); openModal('#canvasModal'); });
+$('#cPreset').addEventListener('change', e => { if (!e.target.value) return; const [w, h] = e.target.value.split('x').map(Number); setCanvasSize(w, h); });
+$('#cW').addEventListener('change', () => setCanvasSize(+$('#cW').value, Scene.canvas.h));
+$('#cH').addEventListener('change', () => setCanvasSize(Scene.canvas.w, +$('#cH').value));
+$('#cBgImport').addEventListener('click', async () => {
+  const [f] = await pickFiles(false); if (!f) return;
+  try { Scene.bg.img = await loadImage(f); } catch (e) { toast('Could not read that image'); return; }
+  Scene.bg.blob = f; Scene.bg.name = f.name; Scene.bg.show = true;
+  setCanvasSize(Scene.bg.img.naturalWidth, Scene.bg.img.naturalHeight); saveSceneSoon(); syncCanvasUI();
+});
+$('#cBgFit').addEventListener('click', () => { if (Scene.bg.img) setCanvasSize(Scene.bg.img.naturalWidth, Scene.bg.img.naturalHeight); });
+$('#cBgClear').addEventListener('click', () => { Scene.bg = { blob: null, img: null, name: '', opacity: Scene.bg.opacity, show: true, fill: Scene.bg.fill }; saveSceneSoon(); syncCanvasUI(); render(); });
+$('#cFill').addEventListener('change', e => { Scene.bg.fill = e.target.value; saveSceneSoon(); render(); });
+$('#cBgOp').addEventListener('input', e => { Scene.bg.opacity = +e.target.value; saveSceneSoon(); render(); });
+$('#cBgShow').addEventListener('change', e => { Scene.bg.show = e.target.checked; saveSceneSoon(); render(); });
+
+/* ================= export ================= */
+function renderExport(scale) {
+  const W = Math.round(Scene.canvas.w * scale), H = Math.round(Scene.canvas.h * scale);
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const x = c.getContext('2d'); x.scale(scale, scale); x.imageSmoothingQuality = 'high';
+  for (const o of Scene.objects) drawObj(x, o, false);
+  return c;
+}
+$('#bExport').addEventListener('click', () => {
+  const scale = +$('#exportScale').value;
+  if (Scene.canvas.w * scale > 16384 || Scene.canvas.h * scale > 16384) { toast('That size is too large for the browser. Pick a smaller scale.'); return; }
+  const missing = new Set(); Scene.objects.forEach(o => [...o.text].forEach(ch => { if (ch.trim() && !tfFor(o).glyphs[ch]) missing.add(ch); }));
+  const c = renderExport(scale);
+  c.toBlob(b => {
+    if (!b) { toast('Export failed'); return; }
+    const a = el('a', { href: URL.createObjectURL(b), download: safeFileName(Project.name || 'Image Based text') + '.png' }); document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    toast(missing.size ? `Exported. Missing glyphs left as gaps: ${[...missing].join(' ')}` : `Exported ${c.width} × ${c.height} PNG`);
+  }, 'image/png');
+});
+
+/* ================= toolbar ================= */
+$('#pNew').addEventListener('click', newProject);
+$('#pOpen').addEventListener('click', openProject);
+$('#pSave').addEventListener('click', () => saveProject(false));
+$('#pSaveAs').addEventListener('click', () => saveProject(true));
+$('#addBox').addEventListener('click', () => addObject('box'));
+$('#addArc').addEventListener('click', () => addObject('arc'));
+$('#addLine').addEventListener('click', () => addObject('line'));
+$('#addSpline').addEventListener('click', () => addObject('spline'));
+$('#bUndo').addEventListener('click', undo);
+$('#bRedo').addEventListener('click', redo);
+$('#bFit').addEventListener('click', fitView);
+
+/* ================= init ================= */
+$('#tfFolderBtn').addEventListener('click', linkFolder);
+$('#tfLinkBar button').addEventListener('click', () => (Folder.handle ? syncFolder(true) : linkFolder()));
+function needTypeface() {   // letters need a typeface to go into
+  if (G.id !== '_boot') return true;
+  toast('Create a typeface first (New), or link your Typefaces folder.'); return false;
+}
+$('#tfFolderSync').addEventListener('click', () => syncFolder(true));
+$('#folderPrompt').addEventListener('click', () => syncFolder(true));
+
+(async function init() {
+  resizeStage(); fitView(); buildPanel(); updateUndoBtns();
+  setLoading('Loading typefaces…');
+  try {
+    await loadGlyphs();                          // instant: the Typefaces folder's typefaces as last seen
+    refreshGlyphUI(); render();
+    if (Folder.handle) await syncFolder(false);  // then check the folder itself (needs permission; may wait for a click)
+
+    // Always start with a blank, untitled project (no text, no background), like most design apps.
+    DB.del('scene');   // older versions kept the last session here
+    resetProject();
+  } catch (e) { console.error(e); toast('Something went wrong while loading. Your files are untouched.'); }
+  Startup.busy = false;
+  if (!Object.keys(tfLoading).length) setLoading(null);
+  updateUndoBtns(); updateFolderUI();
+  refreshGlyphUI(); fitView(); buildPanel(); render();
+})();
+
+// test hook
+window.TGApp = { importFiles, Scene, get G() { return G; }, TF, Library, render, renderExport, layout, charFromName, fitView, addObject, buildPanel, commit, saveTypeface, saveTypefaceAs, revertTypeface, saveProject, openProjectFile, newProject, isDirty, importTypefaceFile, openTypeface, Folder, syncFolder, packTypeface };
+})();
+</script>
+</body>
+</html>
