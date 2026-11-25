@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Image Based Text Generator</title>
+<title>Glyphic</title>
 <style>
 :root{
   /* Palette: coffee brown, deep ocean blue, sky blue, forest green */
@@ -101,11 +101,11 @@ aside h3:first-child{margin-top:4px}
 <body>
 <div id="app">
   <header>
-    <h1>Image Based <span>Text Generator</span></h1>
+    <h1>Glyph<span>ic</span></h1>
     <button id="pNew" title="Start a new project">New</button>
-    <button id="pOpen" title="Open a .IBtext project (Ctrl+O)">Open…</button>
+    <button id="pOpen" title="Open a .GLtext project (Ctrl+O)">Open…</button>
     <button id="pSave" title="Save this project (Ctrl+S)">Save</button>
-    <button id="pSaveAs" title="Save this project as a new .IBtext file (Ctrl+Shift+S)">Save as…</button>
+    <button id="pSaveAs" title="Save this project as a new .GLtext file (Ctrl+Shift+S)">Save as…</button>
     <span class="note" id="projName" style="margin:0 6px;max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span>
     <span class="note" id="unsavedNote" hidden style="color:var(--warn);max-width:320px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span>
     <div class="sep"></div>
@@ -144,13 +144,13 @@ aside h3:first-child{margin-top:4px}
       <button id="tfRename">Rename</button>
       <button id="tfDelete" class="danger">Delete</button>
       <span class="sep"></span>
-      <button id="tfSave" title="Save your changes to this typeface (to its .IBtypeface file)">Save typeface</button>
+      <button id="tfSave" title="Save your changes to this typeface (to its .GLtypeface file)">Save typeface</button>
       <button id="tfSaveAs" title="Save your changes as a new typeface with a new name">Save typeface as…</button>
       <button id="tfRevert" title="Throw away unsaved changes to this typeface">Revert</button>
-      <button id="tfImport" title="Open a .IBtypeface file into your library">Open typeface…</button>
+      <button id="tfImport" title="Open a .GLtypeface file into your library">Open typeface…</button>
       <span class="sep"></span>
       <span class="note" id="tfFolderInfo"></span>
-      <button id="tfFolderBtn" title="Pick the folder that holds your .IBtypeface files. They load automatically every time the app opens, and Save typeface saves into it.">Link folder…</button>
+      <button id="tfFolderBtn" title="Pick the folder that holds your .GLtypeface files. They load automatically every time the app opens, and Save typeface saves into it.">Link folder…</button>
       <button id="tfFolderSync" hidden title="Load new or changed typeface files from the folder">Reload folder</button>
     </div>
     <div class="mhead" style="padding-top:6px">
@@ -292,7 +292,7 @@ const DB = {
   async open() {
     if (this.db) return this.db;
     this.db = await new Promise((res, rej) => {
-      const r = indexedDB.open('image-based-text-generator', 1);
+      const r = indexedDB.open('glyphic', 1);
       r.onupgradeneeded = () => r.result.createObjectStore('kv');
       r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
     });
@@ -645,7 +645,7 @@ async function folderPermission(ask) {
 // Pick the Typefaces folder, or the app's folder (its "Typefaces" subfolder is then used, and made if missing)
 async function linkFolder() {
   try {
-    let h = await showDirectoryPicker({ id: 'ibt-typefaces', mode: 'readwrite' });
+    let h = await showDirectoryPicker({ id: 'glyphic-typefaces', mode: 'readwrite' });
     if (h.name.toLowerCase() !== 'typefaces') h = await h.getDirectoryHandle('Typefaces', { create: true });
     Folder.handle = h; Folder.index = {}; Folder.needsPermission = false;
     await saveFolderState(); await syncFolder(true);
@@ -661,14 +661,14 @@ async function syncFolder(ask) {
   const seen = new Set(), ids = new Set(), skipped = []; let added = 0, updated = 0, removed = 0;
   try {
     for await (const [fname, fh] of Folder.handle.entries()) {
-      if (fh.kind !== 'file' || !/\.ibtypeface$/i.test(fname)) continue;
+      if (fh.kind !== 'file' || !/\.gltypeface$/i.test(fname)) continue;
       seen.add(fname);
       const file = await fh.getFile(), prev = Folder.index[fname];
       if (prev && prev.id && prev.cached && !ids.has(prev.id) && prev.lastModified === file.lastModified && prev.size === file.size) { ids.add(prev.id); continue; }
       if (prev && prev.id && TF.get(prev.id)?.unsaved) { skipped.push(prev.name); ids.add(prev.id); continue; }   // never overwrite unsaved edits
       setLoading(`Reading typeface file “${fname}”…`);
       const pkg = await readJSON(file, 'typeface file');
-      if (!pkg || pkg.format !== 'ibt-typeface') continue;
+      if (!pkg || pkg.format !== 'glyphic-typeface') continue;
       let id = (prev && prev.id) || pkg.id || uid(); if (ids.has(id)) id = uid(); ids.add(id);   // two files never share an ID
       const T = await unpackTypeface(pkg, id, pkg.name || baseName(fname)); T._needsSave = false;
       TF.set(id, T); if (G.id === id) G = T;
@@ -693,9 +693,9 @@ async function pruneCache() {   // drop hidden copies of typefaces that are no l
   const keep = new Set(Library.list.map(x => x.id));
   for (const k of await DB.keys()) if (k.startsWith('tf:') && !keep.has(k.slice(3))) await DB.del(k);
 }
-// write a typeface into the folder as <name>.IBtypeface (its existing file if it has one)
+// write a typeface into the folder as <name>.GLtypeface (its existing file if it has one)
 async function saveTypefaceToFolder(T, pkg) {
-  let fname = fileOf(T.id) || safeFileName(T.name) + '.IBtypeface';
+  let fname = fileOf(T.id) || safeFileName(T.name) + '.GLtypeface';
   const fh = await Folder.handle.getFileHandle(fname, { create: true });
   const w = await fh.createWritable(); await w.write(new Blob([JSON.stringify({ ...pkg, id: T.id, name: T.name })], { type: 'application/json' })); await w.close();
   const f = await fh.getFile();
@@ -729,7 +729,7 @@ function updateFolderUI() {
     bar.querySelector('button').textContent = Folder.handle ? 'Connect folder' : 'Link Typefaces folder…';
   }
 }
-// ---- package files (.IBtypeface): one typeface with all its images, for backup or sharing ----
+// ---- package files (.GLtypeface): one typeface with all its images, for backup or sharing ----
 const blobToDataURL = b => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(b); });
 function dataURLToBlob(u) {
   const [head, b64] = u.split(','), type = (head.match(/data:([^;]+)/) || [])[1] || 'image/png';
@@ -768,11 +768,11 @@ async function pickOpenFile(ext, description) {   // returns { file, handle } or
 }
 const baseName = fname => fname.replace(/\.[^.]+$/, '');
 
-// ---- typeface files (.IBtypeface): one typeface with all its images ----
+// ---- typeface files (.GLtypeface): one typeface with all its images ----
 async function packTypeface(T) {
   const glyphs = [];
   for (const e of glyphEntries(T)) glyphs.push({ ch: e.ch, alt: e.alt, ...e.meta, data: await blobToDataURL(e.g.blob) });
-  return { format: 'ibt-typeface', version: 1, id: T.id, name: T.name, settings: T.settings, extras: T.extras, glyphs };
+  return { format: 'glyphic-typeface', version: 1, id: T.id, name: T.name, settings: T.settings, extras: T.extras, glyphs };
 }
 const unpackTypeface = (pkg, id, name) => hydrateTF({ id, name, settings: pkg.settings, extras: pkg.extras,
   entries: (pkg.glyphs || []).map(g => ({ ...g, blob: dataURLToBlob(g.data) })) });
@@ -797,7 +797,7 @@ async function saveTypeface(T = G) {
   let where;
   if (toFolder) where = `${Folder.handle.name}/${await saveTypefaceToFolder(T, pkg)}`;
   else {
-    await writeBlob('download', new Blob([JSON.stringify(pkg)], { type: 'application/json' }), T.name, '.IBtypeface');
+    await writeBlob('download', new Blob([JSON.stringify(pkg)], { type: 'application/json' }), T.name, '.GLtypeface');
     where = 'your Downloads (link a Typefaces folder to save there instead)';
     await DB.set('tf:' + T.id, serializeTF(T));
   }
@@ -838,10 +838,10 @@ async function keepTypeface(T, pkg, sessionLabel) {
   if (sessionLabel) T.name = `${T.name} (${sessionLabel})`;
   addSessionTypeface(T); return 'session';
 }
-// Open typeface…: copies a .IBtypeface file from anywhere into the Typefaces folder
+// Open typeface…: copies a .GLtypeface file from anywhere into the Typefaces folder
 async function importTypefaceFile(file) {
   const pkg = await readJSON(file, 'typeface file'); if (!pkg) return;
-  if (pkg.format !== 'ibt-typeface') { toast('That file is not a typeface file'); return; }
+  if (pkg.format !== 'glyphic-typeface') { toast('That file is not a typeface file'); return; }
   const name = pkg.name || baseName(file.name);
   const existing = Library.list.find(x => x.id === pkg.id) || Library.list.find(x => x.name === name);
   if (existing) {   // same typeface already there: replace it, or just open the one you have
@@ -863,13 +863,13 @@ async function importTypefaceFile(file) {
   toast(where === 'folder' ? `Added “${T.name}” to your Typefaces folder` : `Opened “${T.name}” for this session (no Typefaces folder linked)`);
 }
 
-// ---- project files (.IBtext): the canvas, all text, background, and the typefaces it uses ----
+// ---- project files (.GLtext): the canvas, all text, background, and the typefaces it uses ----
 const Project = { name: '', handle: null, savedSnap: null };
 const projectState = () => snapshot() + JSON.stringify([Scene.bg.fill, Scene.bg.name, Scene.bg.opacity, Scene.bg.show]);
 const isDirty = () => Project.savedSnap !== projectState();
 function updateTitle() {
   const n = Project.name || 'Untitled', pd = isDirty(), tfs = unsavedTypefaces();
-  document.title = `${n}${pd || tfs.length ? ' •' : ''} – Image Based Text Generator`;
+  document.title = `${n}${pd || tfs.length ? ' •' : ''} – Glyphic`;
   const lbl = $('#projName');
   if (lbl) {
     const parts = [];
@@ -884,7 +884,7 @@ async function packProject() {
   const ids = [...new Set(Scene.objects.map(o => o.typeface).filter(Boolean))];
   const typefaces = [];
   for (const id of ids) typefaces.push(await packTypeface(await ensureLoaded(id)));
-  return { format: 'ibt-text', version: 1, name: Project.name, canvas: Scene.canvas, objects: Scene.objects,
+  return { format: 'glyphic-text', version: 1, name: Project.name, canvas: Scene.canvas, objects: Scene.objects,
     background: { fill: Scene.bg.fill, opacity: Scene.bg.opacity, show: Scene.bg.show, name: Scene.bg.name,
       image: Scene.bg.blob ? await blobToDataURL(Scene.bg.blob) : null }, typefaces };
 }
@@ -892,17 +892,17 @@ async function saveProject(saveAs) {
   let name = Project.name || 'Untitled';
   if (!window.showSaveFilePicker && (saveAs || !Project.name)) { const n = prompt('Save project as:', name); if (!n || !n.trim()) return false; name = n.trim(); }
   // choose the file first, so the name stored inside the project matches the file's name
-  const target = await pickSaveTarget(name, '.IBtext', 'Image Based Text project', Project.handle, saveAs);
+  const target = await pickSaveTarget(name, '.GLtext', 'Glyphic project', Project.handle, saveAs);
   if (!target) return false;
   if (target !== 'download') name = baseName(target.name);
   Project.name = name;
   toast('Saving…');
   const snap = projectState();
   const blob = new Blob([JSON.stringify(await packProject())], { type: 'application/json' });
-  const r = await writeBlob(target, blob, name, '.IBtext');
+  const r = await writeBlob(target, blob, name, '.GLtext');
   Project.handle = r !== 'download' ? r : null;
   Project.savedSnap = snap; updateTitle();
-  toast(`Saved “${name}.IBtext”`);
+  toast(`Saved “${name}.GLtext”`);
   return true;
 }
 // before throwing away the current project: confirm by name
@@ -912,11 +912,11 @@ function okToDiscardProject() {
 }
 async function openProject() {
   if (!okToDiscardProject()) return;
-  const r = await pickOpenFile('.IBtext', 'Image Based Text project'); if (r) openProjectFile(r.file, r.handle, true);
+  const r = await pickOpenFile('.GLtext', 'Glyphic project'); if (r) openProjectFile(r.file, r.handle, true);
 }
 async function openProjectFile(file, handle, confirmed) {
   const pkg = await readJSON(file, 'project file'); if (!pkg) return;
-  if (pkg.format !== 'ibt-text') { toast('That file is not an Image Based Text project'); return; }
+  if (pkg.format !== 'glyphic-text') { toast('That file is not a Glyphic project'); return; }
   if (!confirmed && !okToDiscardProject()) return;
   toast(`Opening “${file.name}”…`);
   let added = 0, session = 0;
@@ -1708,12 +1708,12 @@ function refreshGlyphUI() {
       const [f] = await pickFiles(false); if (!f) return;
       try { await assignGlyph(ch, f, f.name); gSel = ch; typefaceEdited(); refreshGlyphUI(); render(); } catch (e) { toast('Could not read that image'); }
     });
-    t.addEventListener('dragstart', e => { e.dataTransfer.setData('text/x-ibt-slot', ch); e.dataTransfer.effectAllowed = 'move'; });
+    t.addEventListener('dragstart', e => { e.dataTransfer.setData('text/x-glyphic-slot', ch); e.dataTransfer.effectAllowed = 'move'; });
     t.addEventListener('dragover', e => { e.preventDefault(); e.stopPropagation(); t.classList.add('over'); });
     t.addEventListener('dragleave', () => t.classList.remove('over'));
     t.addEventListener('drop', async e => {
       e.preventDefault(); e.stopPropagation(); t.classList.remove('over'); hideDrop();
-      const files = [...e.dataTransfer.files], slot = e.dataTransfer.getData('text/x-ibt-slot'), tray = e.dataTransfer.getData('text/x-ibt-tray');
+      const files = [...e.dataTransfer.files], slot = e.dataTransfer.getData('text/x-glyphic-slot'), tray = e.dataTransfer.getData('text/x-glyphic-tray');
       // an image dropped on an empty tile becomes the standard version; on a filled tile it becomes an alternate
       const place = async (blob, name) => { await assignGlyph(ch, blob, name, null, G.glyphs[ch] ? nextAltN(ch) : null); };
       try {
@@ -1741,7 +1741,7 @@ function refreshGlyphUI() {
   if (!G.tray.length) tray.append(el('span', { class: 'note' }, 'Nothing here. Files whose names could not be matched to a character will show up here.'));
   for (const it of G.tray) {
     const d = el('div', { class: 'ti', draggable: 'true', title: it.name + ' (drag onto a tile, double-click to discard)' }, el('img', { src: it.url, alt: '', draggable: 'false' }), it.name);
-    d.addEventListener('dragstart', e => { e.dataTransfer.setData('text/x-ibt-tray', it.id); e.dataTransfer.effectAllowed = 'move'; });
+    d.addEventListener('dragstart', e => { e.dataTransfer.setData('text/x-glyphic-tray', it.id); e.dataTransfer.effectAllowed = 'move'; });
     d.addEventListener('dblclick', () => { G.tray = G.tray.filter(x => x !== it); URL.revokeObjectURL(it.url); typefaceEdited(); refreshGlyphUI(); });
     tray.append(d);
   }
@@ -1781,7 +1781,7 @@ function buildGlyphEditor() {
   strip.addEventListener('dragleave', () => { strip.style.outline = ''; });
   strip.addEventListener('drop', async e => {
     e.preventDefault(); e.stopPropagation(); strip.style.outline = ''; hideDrop();
-    const files = [...e.dataTransfer.files], tray = e.dataTransfer.getData('text/x-ibt-tray');
+    const files = [...e.dataTransfer.files], tray = e.dataTransfer.getData('text/x-glyphic-tray');
     if (tray) { const it = G.tray.find(x => x.id === tray); if (!it) return; G.tray = G.tray.filter(x => x !== it); URL.revokeObjectURL(it.url); addAlt([new File([it.blob], it.name, { type: it.blob.type })]); }
     else if (files.length) addAlt(files);
   });
@@ -1892,7 +1892,7 @@ $('#tfRename').addEventListener('click', async () => {
   if (old && await folderPermission(true)) {   // rewrite the saved file under the new name (unsaved letter edits stay unsaved)
     const pkg = JSON.parse(await (await (await Folder.handle.getFileHandle(old)).getFile()).text());
     pkg.name = newName;
-    const fname = safeFileName(newName) + '.IBtypeface';
+    const fname = safeFileName(newName) + '.GLtypeface';
     const fh = await Folder.handle.getFileHandle(fname, { create: true });
     const w = await fh.createWritable(); await w.write(new Blob([JSON.stringify(pkg)], { type: 'application/json' })); await w.close();
     if (fname !== old) { await Folder.handle.removeEntry(old); delete Folder.index[old]; }
@@ -1919,12 +1919,12 @@ $('#tfDelete').addEventListener('click', async () => {
 $('#tfSave').addEventListener('click', () => saveTypeface(G));
 $('#tfSaveAs').addEventListener('click', saveTypefaceAs);
 $('#tfRevert').addEventListener('click', () => revertTypeface(G.id));
-$('#tfImport').addEventListener('click', async () => { const r = await pickOpenFile('.IBtypeface', 'Image Based Text typeface'); if (r) importTypefaceFile(r.file); });
+$('#tfImport').addEventListener('click', async () => { const r = await pickOpenFile('.GLtypeface', 'Glyphic typeface'); if (r) importTypefaceFile(r.file); });
 
 /* drag & drop of files anywhere = glyph import */
 let dropDepth = 0;
 const hideDrop = () => { dropDepth = 0; $('#dropOverlay').classList.remove('on'); };
-const internalDrag = e => [...e.dataTransfer.types].some(t => t.startsWith('text/x-ibt-'));
+const internalDrag = e => [...e.dataTransfer.types].some(t => t.startsWith('text/x-glyphic-'));
 window.addEventListener('dragenter', e => { if (!internalDrag(e) && [...e.dataTransfer.types].includes('Files')) { dropDepth++; $('#dropOverlay').classList.add('on'); } });
 window.addEventListener('dragleave', () => { if (--dropDepth <= 0) hideDrop(); });
 window.addEventListener('dragover', e => e.preventDefault());
@@ -1932,8 +1932,8 @@ window.addEventListener('drop', e => {
   e.preventDefault(); hideDrop();
   if (internalDrag(e)) return;
   const files = [...e.dataTransfer.files]; if (!files.length) return;
-  const isPkg = fl => /\.ibtypeface$/i.test(fl.name);
-  const proj = files.find(fl => /\.ibtext$/i.test(fl.name));
+  const isPkg = fl => /\.gltypeface$/i.test(fl.name);
+  const proj = files.find(fl => /\.gltext$/i.test(fl.name));
   if (proj) { openProjectFile(proj); return; }
   const pkgs = files.filter(isPkg), imgs = files.filter(fl => !isPkg(fl));
   (async () => { for (const p of pkgs) await importTypefaceFile(p);
@@ -1985,7 +1985,7 @@ $('#bExport').addEventListener('click', () => {
   const c = renderExport(scale);
   c.toBlob(b => {
     if (!b) { toast('Export failed'); return; }
-    const a = el('a', { href: URL.createObjectURL(b), download: safeFileName(Project.name || 'Image Based text') + '.png' }); document.body.append(a); a.click(); a.remove();
+    const a = el('a', { href: URL.createObjectURL(b), download: safeFileName(Project.name || 'Glyphic') + '.png' }); document.body.append(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 5000);
     toast(missing.size ? `Exported. Missing glyphs left as gaps: ${[...missing].join(' ')}` : `Exported ${c.width} × ${c.height} PNG`);
   }, 'image/png');
@@ -2033,7 +2033,7 @@ $('#folderPrompt').addEventListener('click', () => syncFolder(true));
 })();
 
 // test hook
-window.TGApp = { importFiles, Scene, get G() { return G; }, TF, Library, render, renderExport, layout, charFromName, fitView, addObject, buildPanel, commit, saveTypeface, saveTypefaceAs, revertTypeface, saveProject, openProjectFile, newProject, isDirty, importTypefaceFile, openTypeface, Folder, syncFolder, packTypeface };
+window.GlyphicApp = { importFiles, Scene, get G() { return G; }, TF, Library, render, renderExport, layout, charFromName, fitView, addObject, buildPanel, commit, saveTypeface, saveTypefaceAs, revertTypeface, saveProject, openProjectFile, newProject, isDirty, importTypefaceFile, openTypeface, Folder, syncFolder, packTypeface };
 })();
 </script>
 </body>

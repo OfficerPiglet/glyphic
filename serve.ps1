@@ -6,7 +6,7 @@ Write-Host "Serving $root on http://localhost:$Port/"
 $types = @{ '.html'='text/html; charset=utf-8'; '.js'='text/javascript'; '.css'='text/css'; '.png'='image/png'; '.jpg'='image/jpeg'; '.svg'='image/svg+xml'; '.json'='application/json' }
 while ($l.IsListening) {
   $c = $l.GetContext(); $p = [Uri]::UnescapeDataString($c.Request.Url.AbsolutePath.TrimStart('/'))
-  if (-not $p) { $p = 'image-based-text-generator.html' }
+  if (-not $p) { $p = 'glyphic.html' }
   $f = Join-Path $root $p
   if ((Test-Path $f -PathType Leaf) -and ([IO.Path]::GetFullPath($f).StartsWith($root))) {
     $b = [IO.File]::ReadAllBytes($f); $ct = $types[[IO.Path]::GetExtension($f).ToLower()]; if (-not $ct) { $ct = 'application/octet-stream' }

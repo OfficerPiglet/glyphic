@@ -1,4 +1,4 @@
-*.IBtext
-*.IBtypeface
+*.GLtext
+*.GLtypeface
 Typefaces/
 .claude/
