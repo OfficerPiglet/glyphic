@@ -148,6 +148,7 @@ aside h3:first-child{margin-top:4px}
       <button id="tfSaveAs" title="Save your changes as a new typeface with a new name">Save typeface as…</button>
       <button id="tfRevert" title="Throw away unsaved changes to this typeface">Revert</button>
       <button id="tfImport" title="Open a .GLtypeface file into your library">Open typeface…</button>
+      <button id="tfDownload" title="Download this typeface as a .GLtypeface file, to back it up or share it">Download</button>
       <span class="sep"></span>
       <span class="note" id="tfFolderInfo"></span>
       <button id="tfFolderBtn" title="Pick the folder that holds your .GLtypeface files. They load automatically every time the app opens, and Save typeface saves into it.">Link folder…</button>
@@ -573,24 +574,51 @@ async function hydrateTF(d) {
   if (entries.length > 10 && !Object.keys(tfLoading).length && !Folder.busy && !Startup.busy) setLoading(null);
   return T;
 }
-/* ================= typeface list = the linked Typefaces folder =================
-   The folder is the list of typefaces. The browser keeps a hidden copy of each one only so the app opens quickly;
-   it is checked against the files every time, and removed when its file is gone. */
+/* ================= typeface list =================
+   The list is: the built-in typefaces, the files in the linked Typefaces folder, the typefaces kept in this browser
+   (when no folder is linked, or the browser can't link one), and any used for this session only.
+   The browser keeps a hidden copy of each folder typeface only so the app opens quickly; it is checked against
+   the files every time, and removed when its file is gone. */
 const Startup = { busy: true };
 const Folder = { handle: null, index: {}, busy: false, needsPermission: false, activeId: null };   // index: file name -> { id, name, lastModified, size, cached }
-Library.session = [];   // typefaces used for this session only (from a project, or opened without a linked folder)
+Library.session = [];   // typefaces used for this session only (from a project, when you chose not to keep them)
+Library.browser = [];   // [{ id, name }] typefaces kept in this browser's storage
+// Built-in typefaces ship next to the app. A page opened straight from a file can't fetch them, so they only appear
+// when the app is served over http(s). Raise v whenever a built-in file changes, so browsers fetch the new one.
+const BUILTINS = /^https?:$/.test(location.protocol) ? [{ id: 'builtin-ransom-note', name: 'Ransom Note', url: 'builtin/Ransom%20Note.GLtypeface', v: 1 }] : [];
+const builtinOf = id => BUILTINS.find(b => b.id === id && !b.failed);
+const isBuiltin = id => BUILTINS.some(b => b.id === id);
 const folderSupported = () => !!window.showDirectoryPicker;
 const saveFolderState = () => DB.set('tfFolder', { handle: Folder.handle, index: Folder.index, activeId: G.id });
 const saveLibrary = saveFolderState;
+const saveBrowserList = () => DB.set('tfBrowser', Library.browser);
 async function loadFolderState() {
   const d = await DB.get('tfFolder');
-  if (d && d.handle) { Folder.handle = d.handle; Folder.index = d.index || {}; Folder.activeId = d.activeId || null; }
+  if (d) { Folder.activeId = d.activeId || null; if (d.handle) { Folder.handle = d.handle; Folder.index = d.index || {}; } }
+  Library.browser = (await DB.get('tfBrowser')) || [];
 }
 const fileOf = id => Object.keys(Folder.index).find(k => Folder.index[k].id === id);
+const inBrowser = id => Library.browser.some(x => x.id === id);
 function rebuildList() {
   const files = Object.entries(Folder.index).filter(([, v]) => v.id).map(([f, v]) => ({ id: v.id, name: v.name || baseName(f), file: f }));
   files.sort((a, b) => a.name.localeCompare(b.name));
-  Library.list = [...files, ...Library.session.filter(s => !files.some(f => f.id === s.id))];
+  const builtins = BUILTINS.filter(b => !b.failed).map(b => ({ id: b.id, name: b.name, builtin: true }));
+  const browser = [...Library.browser].sort((a, b) => a.name.localeCompare(b.name)), seen = new Set();
+  Library.list = [...builtins, ...files, ...browser, ...Library.session].filter(x => !seen.has(x.id) && seen.add(x.id));
+}
+// fetch a built-in typeface and keep a copy in the browser (marked with its version)
+async function loadBuiltin(b, quiet) {
+  try {
+    const r = await fetch(b.url); if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    const pkg = await r.json();
+    const T = await unpackTypeface(pkg, b.id, b.name); T._needsSave = false;
+    await DB.set('tf:' + b.id, { ...serializeTF(T), builtinV: b.v });
+    return T;
+  } catch (e) {
+    console.warn(e);
+    if (!quiet) { b.failed = true; rebuildList(); toast(`Could not load the built-in typeface “${b.name}”`); }
+    return null;
+  }
 }
 const flushSoon = debounce(async () => {   // keeps the hidden speed-up copies current (e.g. after images are slimmed)
   for (const T of TF.values()) if (T._dirty) { T._dirty = false; await DB.set('tf:' + T.id, serializeTF(T)); }
@@ -609,8 +637,9 @@ function ensureLoaded(id) {
   if (TF.has(id)) return Promise.resolve(TF.get(id));
   if (!tfLoading[id]) tfLoading[id] = (async () => {
     let T = null;
-    const d = await DB.get('tf:' + id);
-    if (d) T = await hydrateTF(d);
+    const d = await DB.get('tf:' + id), b = builtinOf(id);
+    if (d && (!b || d.builtinV === b.v)) T = await hydrateTF(d);
+    else if (b) T = (await loadBuiltin(b, !!d)) || (d ? await hydrateTF(d) : null);   // an older copy beats none when offline
     else if (Folder.handle && !Folder.needsPermission && fileOf(id)) { try { T = await readTypefaceFile(fileOf(id), id); } catch (e) { console.warn(e); } }
     if (!T) T = newTypeface(id, Library.list.find(x => x.id === id)?.name || 'Typeface');
     TF.set(id, T); delete tfLoading[id];
@@ -627,6 +656,15 @@ function uniqueName(name) {
 function addSessionTypeface(T) {   // used for this session only (not in the folder)
   TF.set(T.id, T); Library.session.push({ id: T.id, name: T.name }); saveGlyphsSoon(T); rebuildList();
 }
+// keep a typeface in this browser's storage, so it is still there next visit
+async function addBrowserTypeface(T) {
+  TF.set(T.id, T);
+  const e = Library.browser.find(x => x.id === T.id); if (e) e.name = T.name; else Library.browser.push({ id: T.id, name: T.name });
+  Library.session = Library.session.filter(s => s.id !== T.id);
+  await DB.set('tf:' + T.id, serializeTF(T)); await saveBrowserList(); rebuildList();
+  // ask the browser not to clear this storage when space runs low (it may still be cleared by the person)
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+}
 async function openTypeface(id) {           // make a typeface the one being edited (and the default for new text)
   G = id ? await ensureLoaded(id) : NO_TYPEFACE(); gSel = null; gSelV = 0;
   saveFolderState(); syncGlyphSettings(); refreshGlyphUI(); buildPanel(); render();
@@ -635,6 +673,8 @@ async function loadGlyphs() {   // instant start: the folder's typefaces as last
   await loadFolderState(); rebuildList();
   if (Library.list.length) G = await ensureLoaded(Library.list.some(x => x.id === Folder.activeId) ? Folder.activeId : Library.list[0].id);
   else G = NO_TYPEFACE();
+  if (G.id !== '_boot' && !Library.list.some(x => x.id === G.id))   // a built-in that could not be fetched
+    G = Library.list.length ? await ensureLoaded(Library.list[0].id) : NO_TYPEFACE();
 }
 async function folderPermission(ask) {
   const h = Folder.handle; if (!h) return false;
@@ -671,7 +711,7 @@ async function syncFolder(ask) {
       setLoading(`Reading typeface file “${fname}”…`);
       const pkg = await readJSON(file, 'typeface file');
       if (!pkg || pkg.format !== 'glyphic-typeface') continue;
-      let id = (prev && prev.id) || pkg.id || uid(); if (ids.has(id)) id = uid(); ids.add(id);   // two files never share an ID
+      let id = (prev && prev.id) || pkg.id || uid(); if (ids.has(id) || isBuiltin(id)) id = uid(); ids.add(id);   // two files never share an ID (nor a built-in's)
       const T = await unpackTypeface(pkg, id, pkg.name || baseName(fname)); T._needsSave = false;
       TF.set(id, T); if (G.id === id) G = T;
       await DB.set('tf:' + id, serializeTF(T));
@@ -680,7 +720,7 @@ async function syncFolder(ask) {
     }
     for (const f of Object.keys(Folder.index)) if (!seen.has(f)) {   // file deleted or moved away
       const id = Folder.index[f].id; delete Folder.index[f];
-      if (id && !Library.session.some(s => s.id === id)) { TF.delete(id); DB.del('tf:' + id); removed++; }
+      if (id && !Library.session.some(s => s.id === id) && !inBrowser(id) && !isBuiltin(id)) { TF.delete(id); DB.del('tf:' + id); removed++; }
     }
   } catch (e) { console.warn(e); toast('Could not read the Typefaces folder'); }
   Folder.busy = false; setLoading(null); rebuildList();
@@ -703,6 +743,7 @@ async function saveTypefaceToFolder(T, pkg) {
   const f = await fh.getFile();
   Folder.index[fname] = { id: T.id, name: T.name, lastModified: f.lastModified, size: f.size, cached: true };
   Library.session = Library.session.filter(s => s.id !== T.id);
+  if (inBrowser(T.id)) { Library.browser = Library.browser.filter(x => x.id !== T.id); await saveBrowserList(); }   // it now lives in the folder
   await DB.set('tf:' + T.id, serializeTF(T)); rebuildList(); await saveFolderState();
   return fname;
 }
@@ -710,16 +751,17 @@ async function removeTypefaceFile(id) {
   const fname = fileOf(id);
   if (fname) { await Folder.handle.removeEntry(fname); delete Folder.index[fname]; }
   Library.session = Library.session.filter(s => s.id !== id);
+  if (inBrowser(id)) { Library.browser = Library.browser.filter(x => x.id !== id); await saveBrowserList(); }
   TF.delete(id); await DB.del('tf:' + id); rebuildList(); await saveFolderState();
 }
 function updateFolderUI() {
   const info = $('#tfFolderInfo'), btn = $('#tfFolderBtn'), sync = $('#tfFolderSync'), prompt = $('#folderPrompt'), bar = $('#tfLinkBar');
   if (!folderSupported()) {
     [btn, sync].forEach(e => e && (e.hidden = true));
-    if (info) info.textContent = 'Typefaces folders need Chrome or Edge. Typefaces you open are used for this session only.';
+    if (info) info.textContent = 'Your typefaces are kept in this browser. Use Download to keep backup files.';
     return;
   }
-  if (info) info.textContent = Folder.handle ? `Typefaces folder: ${Folder.handle.name}` : 'No Typefaces folder linked';
+  if (info) info.textContent = Folder.handle ? `Typefaces folder: ${Folder.handle.name}` : 'Your typefaces are kept in this browser';
   if (btn) btn.textContent = Folder.handle ? 'Change folder…' : 'Link Typefaces folder…';
   if (sync) { sync.hidden = !Folder.handle; sync.textContent = Folder.needsPermission ? 'Connect folder' : 'Reload folder'; }
   if (prompt) { prompt.hidden = !(Folder.handle && Folder.needsPermission); prompt.textContent = `Click to connect your Typefaces folder (${Folder.handle?.name})`; }
@@ -727,7 +769,7 @@ function updateFolderUI() {
     bar.hidden = !!Folder.handle && !Folder.needsPermission;
     bar.querySelector('span').textContent = Folder.handle
       ? `Click to connect your Typefaces folder (${Folder.handle.name}). Your browser asks for permission once per visit unless you choose “Allow on every visit”.`
-      : 'Keep your typefaces in a Typefaces folder next to this app. Choose the app’s folder (or the Typefaces folder inside it). You only do this once.';
+      : 'Your typefaces are kept in this browser. To keep them as files on your computer instead, link a Typefaces folder (you only do this once).';
     bar.querySelector('button').textContent = Folder.handle ? 'Connect folder' : 'Link Typefaces folder…';
   }
 }
@@ -789,20 +831,16 @@ function updateTfSaveButtons() {
   s.classList.toggle('primary', !!G.unsaved); r.disabled = !G.unsaved;
   s.title = G.unsaved ? `Save your changes to “${G.name}”` : `“${G.name}” has no unsaved changes`;
 }
-// Save: writes the typeface's file in the Typefaces folder (or downloads it when no folder is linked)
+// Save: writes the typeface's file in the Typefaces folder (or keeps it in this browser when no folder is linked)
 async function saveTypeface(T = G) {
   if (T.id === '_boot') return false;
+  if (isBuiltin(T.id)) { if (T === G) await saveTypefaceAs(); return false; }   // built-ins never change: save a copy instead
   const toFolder = !!Folder.handle && await folderPermission(true);   // ask first, while the click still counts
   T.name = T.name.replace(/ \(from project\)$/, '');
   toast(`Saving “${T.name}”…`);
-  const pkg = await packTypeface(T);
   let where;
-  if (toFolder) where = `${Folder.handle.name}/${await saveTypefaceToFolder(T, pkg)}`;
-  else {
-    await writeBlob('download', new Blob([JSON.stringify(pkg)], { type: 'application/json' }), T.name, '.GLtypeface');
-    where = 'your Downloads (link a Typefaces folder to save there instead)';
-    await DB.set('tf:' + T.id, serializeTF(T));
-  }
+  if (toFolder) where = `${Folder.handle.name}/${await saveTypefaceToFolder(T, await packTypeface(T))}`;
+  else { await addBrowserTypeface(T); where = 'this browser (use Download to keep a backup file)'; }
   T.unsaved = false; rebuildList(); saveFolderState();
   syncTfSelect(); updateTfSaveButtons(); updateTitle(); buildPanel();
   toast(`Saved typeface “${T.name}” → ${where}`);
@@ -811,7 +849,8 @@ async function saveTypeface(T = G) {
 // Save as: the edits go into a new typeface file (which text then uses); the original goes back to its last saved version
 async function saveTypefaceAs() {
   const old = G; if (old.id === '_boot') return;
-  const name = prompt('Save typeface as (new name):', uniqueName(old.name.replace(/ \(from project\)$/, '') + ' copy')); if (!name || !name.trim()) return;
+  const ask = isBuiltin(old.id) ? `“${old.name}” is built in and can't be changed. Save as a new typeface (name):` : 'Save typeface as (new name):';
+  const name = prompt(ask, uniqueName(old.name.replace(/ \(from project\)$/, '') + ' copy')); if (!name || !name.trim()) return;
   const T = newTypeface(uid(), uniqueName(name.trim()));
   T.settings = clone(old.settings); T.extras = [...old.extras];
   for (const [ch, g] of Object.entries(old.glyphs)) T.glyphs[ch] = { ...g };
@@ -834,18 +873,19 @@ async function revertTypeface(id = G.id, quiet = false) {
   syncGlyphSettings(); refreshGlyphUI(); updateTfSaveButtons(); updateTitle(); buildPanel(); render();
   if (!quiet) toast(`Reverted “${T.name}” to its last saved version`);
 }
-// put a typeface into the folder (or keep it for this session when there is no folder)
-async function keepTypeface(T, pkg, sessionLabel) {
+// put a typeface into the folder (or keep it in this browser when there is no folder)
+async function keepTypeface(T, pkg) {
   if (Folder.handle && await folderPermission(true)) { TF.set(T.id, T); await saveTypefaceToFolder(T, pkg); return 'folder'; }
-  if (sessionLabel) T.name = `${T.name} (${sessionLabel})`;
-  addSessionTypeface(T); return 'session';
+  await addBrowserTypeface(T); return 'browser';
 }
+const keptWhere = where => where === 'folder' ? 'your Typefaces folder' : 'this browser';
 // Open typeface…: copies a .GLtypeface file from anywhere into the Typefaces folder
 async function importTypefaceFile(file) {
   const pkg = await readJSON(file, 'typeface file'); if (!pkg) return;
   if (pkg.format !== 'glyphic-typeface') { toast('That file is not a typeface file'); return; }
   const name = pkg.name || baseName(file.name);
-  const existing = Library.list.find(x => x.id === pkg.id) || Library.list.find(x => x.name === name);
+  const mine = Library.list.filter(x => !x.builtin);   // a file never replaces a built-in; it opens as its own typeface
+  const existing = mine.find(x => x.id === pkg.id) || mine.find(x => x.name === name);
   if (existing) {   // same typeface already there: replace it, or just open the one you have
     const cur = await ensureLoaded(existing.id);
     if (!confirm(`“${existing.name}” is already in your typefaces.\n\nReplace it with the version in this file?` + (cur.unsaved ? `\n\nIts unsaved changes will be lost.` : '') + `\n\n(Cancel just opens the one you already have.)`)) {
@@ -860,9 +900,9 @@ async function importTypefaceFile(file) {
   }
   toast(`Opening “${name}”…`);
   const T = await unpackTypeface(pkg, pkg.id && !Library.list.some(x => x.id === pkg.id) ? pkg.id : uid(), uniqueName(name)); T._needsSave = false;
-  const where = await keepTypeface(T, pkg, 'this session');
+  const where = await keepTypeface(T, pkg);
   await openTypeface(T.id);
-  toast(where === 'folder' ? `Added “${T.name}” to your Typefaces folder` : `Opened “${T.name}” for this session (no Typefaces folder linked)`);
+  toast(`Added “${T.name}” to ${keptWhere(where)}`);
 }
 
 // ---- project files (.GLtext): the canvas, all text, background, and the typefaces it uses ----
@@ -928,8 +968,9 @@ async function openProjectFile(file, handle, confirmed) {
     const same = Library.list.find(x => x.name === p.name);
     if (same) { idMap[p.id] = same.id; continue; }
     const T = await unpackTypeface(p, p.id || uid(), uniqueName(p.name || 'Typeface')); T._needsSave = false;
-    if (Folder.handle && confirm(`This project uses the typeface “${T.name}”, which isn't in your Typefaces folder.\n\nAdd it to the folder? (Cancel uses it for this session only.)`)) {
-      if ((await keepTypeface(T, p)) === 'folder') { added++; continue; }
+    const target = Folder.handle ? 'your Typefaces folder' : 'this browser';
+    if (confirm(`This project uses the typeface “${T.name}”, which isn't in your typefaces.\n\nAdd it to ${target}? (Cancel uses it for this session only.)`)) {
+      await keepTypeface(T, p); added++; continue;
     } else { T.name += ' (from project)'; addSessionTypeface(T); }
     session++;
   }
@@ -946,7 +987,7 @@ async function openProjectFile(file, handle, confirmed) {
   Project.name = baseName(file.name);   // the file's own name (older files may store a stale name inside)
   Project.handle = handle; Project.savedSnap = projectState();
   updateUndoBtns(); updateTitle(); refreshGlyphUI(); buildPanel(); fitView(); render();
-  toast(`Opened “${Project.name}”` + (added ? `. Added ${added} typeface${added > 1 ? 's' : ''} to your Typefaces folder` : '') + (session ? `. ${session} typeface${session > 1 ? 's are' : ' is'} used for this session only` : ''));
+  toast(`Opened “${Project.name}”` + (added ? `. Added ${added} typeface${added > 1 ? 's' : ''} to your typefaces` : '') + (session ? `. ${session} typeface${session > 1 ? 's are' : ' is'} used for this session only` : ''));
 }
 function resetProject() {
   Scene.objects = []; Scene.sel = null; State.kernSel = null; State.altSel = null;
@@ -1693,7 +1734,8 @@ function thumb(g, size = 52) {
   return c;
 }
 function refreshGlyphUI() {
-  ['#gImport', '#gAddSlot', '#gAddLig', '#gClear', '#tfRename', '#tfDelete', '#tfSaveAs'].forEach(s => { const b = $(s); if (b) b.disabled = G.id === '_boot'; });
+  ['#gImport', '#gAddSlot', '#gAddLig', '#gClear', '#tfRename', '#tfDelete', '#tfSaveAs', '#tfDownload'].forEach(s => { const b = $(s); if (b) b.disabled = G.id === '_boot'; });
+  ['#tfRename', '#tfDelete'].forEach(s => { const b = $(s); if (b && isBuiltin(G.id)) b.disabled = true; });
   const slots = G.slots(), have = slots.filter(s => G.glyphs[s]).length;
   $('#glyphBadge').textContent = `${have}/${slots.length}`;
   if ($('#glyphModal').hidden) return;
@@ -1875,20 +1917,21 @@ $('#bGlyphs').addEventListener('click', () => { openModal('#glyphModal'); syncGl
 /* ---------- typeface library controls ---------- */
 function syncTfSelect() {
   const s = $('#tfSelect'); s.innerHTML = '';
-  for (const t of Library.list) s.append(el('option', { value: t.id }, t.name + (TF.get(t.id)?.unsaved ? ' •' : '')));
+  for (const t of Library.list) s.append(el('option', { value: t.id }, t.name + (t.builtin ? ' (built-in)' : '') + (TF.get(t.id)?.unsaved ? ' •' : '')));
   s.value = G.id;
-  $('#tfDelete').disabled = Library.list.length < 2; updateTfSaveButtons();
+  $('#tfDelete').disabled = Library.list.length < 2 || isBuiltin(G.id); $('#tfRename').disabled = G.id === '_boot' || isBuiltin(G.id);
+  updateTfSaveButtons();
 }
 $('#tfSelect').addEventListener('change', e => openTypeface(e.target.value));
 $('#tfNew').addEventListener('click', async () => {
   const name = prompt('Name for the new typeface:', uniqueName('New Typeface')); if (!name || !name.trim()) return;
   const T = newTypeface(uid(), uniqueName(name.trim()));
-  const where = await keepTypeface(T, await packTypeface(T), 'this session');
+  const where = await keepTypeface(T, await packTypeface(T));
   await openTypeface(T.id);
-  toast(`Created “${T.name}”` + (where === 'folder' ? ` in your Typefaces folder.` : ' for this session (no Typefaces folder linked).') + ' Import its letter images to fill it in.');
+  toast(`Created “${T.name}” in ${keptWhere(where)}. Import its letter images to fill it in.`);
 });
 $('#tfRename').addEventListener('click', async () => {
-  if (G.id === '_boot') return;
+  if (G.id === '_boot' || isBuiltin(G.id)) return;
   const name = prompt('Rename typeface:', G.name); if (!name || !name.trim() || name.trim() === G.name) return;
   const newName = uniqueName(name.trim()), old = fileOf(G.id);
   if (old && await folderPermission(true)) {   // rewrite the saved file under the new name (unsaved letter edits stay unsaved)
@@ -1899,15 +1942,20 @@ $('#tfRename').addEventListener('click', async () => {
     const w = await fh.createWritable(); await w.write(new Blob([JSON.stringify(pkg)], { type: 'application/json' })); await w.close();
     if (fname !== old) { await Folder.handle.removeEntry(old); delete Folder.index[old]; }
     const f = await fh.getFile(); Folder.index[fname] = { id: G.id, name: newName, lastModified: f.lastModified, size: f.size, cached: true };
-  } else { const s = Library.session.find(x => x.id === G.id); if (s) s.name = newName; }
+  } else {
+    const s = Library.session.find(x => x.id === G.id); if (s) s.name = newName;
+    const b = Library.browser.find(x => x.id === G.id); if (b) { b.name = newName; await saveBrowserList(); }
+  }
   G.name = newName;
   const d = await DB.get('tf:' + G.id); if (d) { d.name = newName; await DB.set('tf:' + G.id, d); }
   rebuildList(); saveFolderState(); syncTfSelect(); buildPanel(); updateTitle();
 });
 $('#tfDelete').addEventListener('click', async () => {
-  if (G.id === '_boot') return;
+  if (G.id === '_boot' || isBuiltin(G.id)) return;
   const fname = fileOf(G.id), used = Scene.objects.filter(o => o.typeface === G.id).length;
-  let msg = fname ? `Delete “${fname}” from your Typefaces folder? This cannot be undone.` : `Remove “${G.name}” from this session?`;
+  let msg = fname ? `Delete “${fname}” from your Typefaces folder? This cannot be undone.`
+    : inBrowser(G.id) ? `Delete “${G.name}” from this browser? This cannot be undone (unless you downloaded a copy).`
+    : `Remove “${G.name}” from this session?`;
   if (G.unsaved) msg = `“${G.name}” has unsaved changes.\n\n` + msg;
   if (used) msg += `\n\n${used} text object(s) use it and will switch to another typeface.`;
   if (!confirm(msg)) return;
@@ -1922,6 +1970,12 @@ $('#tfSave').addEventListener('click', () => saveTypeface(G));
 $('#tfSaveAs').addEventListener('click', saveTypefaceAs);
 $('#tfRevert').addEventListener('click', () => revertTypeface(G.id));
 $('#tfImport').addEventListener('click', async () => { const r = await pickOpenFile('.GLtypeface', 'Glyphic typeface'); if (r) importTypefaceFile(r.file); });
+$('#tfDownload').addEventListener('click', async () => {   // a .GLtypeface file of the typeface as it is now (unsaved edits included)
+  if (G.id === '_boot') return;
+  const name = G.name.replace(/ \(from project\)$/, '');
+  await writeBlob('download', new Blob([JSON.stringify({ ...(await packTypeface(G)), name })], { type: 'application/json' }), name, '.GLtypeface');
+  toast(`Downloaded “${name}.GLtypeface”`);
+});
 
 /* drag & drop of files anywhere = glyph import */
 let dropDepth = 0;

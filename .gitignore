@@ -1,4 +1,5 @@
 *.GLtext
 *.GLtypeface
+!builtin/*.GLtypeface
 Typefaces/
 .claude/
