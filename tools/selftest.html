@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Glyphic self-test</title>
+<style>
+  :root { --bg: #f6f4ef; --text: #1d1b18; --ok: #1f7a3a; --bad: #b3261e; --muted: #6b665e; --line: #ddd7cc; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #1d1b18; --text: #f1ede6; --ok: #6fd38d; --bad: #ff8a80; --muted: #a39d93; --line: #3a3630; } }
+  body { margin: 0; padding: 16px; font: 15px/1.45 system-ui, sans-serif; background: var(--bg); color: var(--text); }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  p { margin: 0 0 12px; color: var(--muted); }
+  #summary { font-weight: 700; margin: 8px 0 12px; }
+  ol { padding-left: 22px; margin: 0; }
+  li { padding: 6px 0; border-bottom: 1px solid var(--line); }
+  .ok::marker, .ok b { color: var(--ok); } .bad::marker, .bad b { color: var(--bad); }
+  .d { display: block; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+  iframe { width: 100%; height: 360px; border: 1px solid var(--line); margin-top: 16px; background: #fff; }
+</style>
+</head>
+<body>
+<h1>Glyphic self-test</h1>
+<p>Checks the built-in typeface, typefaces kept in this browser, Download and older projects. It erases this browser's
+Glyphic typefaces for this site, so run it on a test copy of the app, not one you keep real typefaces in.</p>
+<div id="summary">Running…</div>
+<ol id="out"></ol>
+<iframe id="app" title="Glyphic under test"></iframe>
+<script>
+(async () => {
+const out = document.getElementById('out'), results = [];
+const BUILTIN = 'builtin-ransom-note';
+function report(name, ok, detail = '') {
+  results.push({ name, ok, detail });
+  const li = document.createElement('li'); li.className = ok ? 'ok' : 'bad';
+  li.innerHTML = `<b>${ok ? 'PASS' : 'FAIL'}</b> ${name}<span class="d"></span>`; li.querySelector('.d').textContent = detail;
+  out.append(li);
+}
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+async function until(fn, ms = 20000) { const t = Date.now(); for (;;) { try { const v = await fn(); if (v) return v; } catch (e) {} if (Date.now() - t > ms) return null; await sleep(150); } }
+async function check(name, fn) {
+  try { const r = await fn(); report(name, r === true || (r && r.ok !== false), typeof r === 'object' && r ? r.detail || '' : ''); }
+  catch (e) { report(name, false, String(e && e.message || e)); }
+}
+const frame = document.getElementById('app');
+let W, A;   // the app's window and its test hook
+async function loadApp() {
+  const old = frame.contentWindow && frame.contentWindow.GlyphicApp;
+  await new Promise(r => { frame.onload = r; frame.src = '../glyphic.html?t=' + Date.now(); });
+  W = frame.contentWindow;
+  A = await until(() => W.GlyphicApp !== old && W.GlyphicApp);
+  if (!A) throw new Error('the app did not start');
+  W.prompt = () => W.__answer; W.confirm = () => true;   // answer the app's questions
+  // started = the loading message is gone and, if there are typefaces, one of them is open
+  await until(() => W.document.getElementById('loading').hidden && (!A.Library.list.length || (A.G.id !== '_boot' && A.G.count() > 0)));
+  await sleep(300);
+}
+const names = () => A.Library.list.map(x => x.name);
+const builtinFetches = () => W.performance.getEntriesByType('resource').filter(e => /builtin\//.test(e.name)).length;
+const ua = navigator.userAgent;
+report('Browser', true, ua);
+
+try {
+  // start empty, like a first visit
+  await new Promise(r => { const q = indexedDB.deleteDatabase('glyphic'); q.onsuccess = q.onerror = q.onblocked = r; });
+
+  await loadApp();
+  await check('First visit: Ransom Note is built in and is the default', () => ({ ok: A.G.id === BUILTIN && A.G.count() === 81, detail: `default “${A.G.name}”, ${A.G.count()} characters, list: ${names().join(', ')}` }));
+  await check('Built-in letter images (WebP) decode', () => {
+    const g = A.G.glyphs.A, w = g && g.canvas && g.canvas.width;
+    return { ok: w > 0, detail: `A is ${w}×${g && g.canvas && g.canvas.height}px` };
+  });
+  await check('Built-in typeface was downloaded once', () => ({ ok: builtinFetches() === 1, detail: `${builtinFetches()} request(s)` }));
+  await check('Rename and Delete are off for the built-in', () => ({ ok: W.document.querySelector('#tfRename').disabled && W.document.querySelector('#tfDelete').disabled }));
+
+  // a new typeface and an opened typeface file go into this browser
+  W.__answer = 'Test Face'; W.document.querySelector('#tfNew').click();
+  await check('New typeface is kept in this browser', async () => { await until(() => A.G.name === 'Test Face'); return { ok: A.Library.browser.some(x => x.name === 'Test Face'), detail: names().join(', ') }; });
+  const pkg = await (await fetch('../builtin/Ransom%20Note.GLtypeface')).json();
+  await A.importTypefaceFile(new File([JSON.stringify({ ...pkg, id: 'selftest-import', name: 'Imported Face' })], 'Imported Face.GLtypeface'));
+  await check('Opened typeface file is kept in this browser', () => ({ ok: A.Library.browser.some(x => x.name === 'Imported Face') && A.G.count() === 81, detail: `${A.G.name}: ${A.G.count()} characters` }));
+
+  // the next visit
+  await loadApp();
+  await check('After reload: both typefaces are still there', () => ({ ok: ['Ransom Note', 'Test Face', 'Imported Face'].every(n => names().includes(n)), detail: names().join(', ') }));
+  await check('After reload: the opened typeface still has all its images', async () => {
+    await A.openTypeface('selftest-import'); const g = A.G.glyphs.A;
+    return { ok: A.G.count() === 81 && g && g.canvas && g.canvas.width > 0, detail: `${A.G.count()} characters` };
+  });
+  await check('After reload: the built-in came from storage, not the network', () => ({ ok: builtinFetches() === 0, detail: `${builtinFetches()} request(s)` }));
+
+  // rename, download, delete
+  W.__answer = 'Renamed Face'; W.document.querySelector('#tfRename').click(); await sleep(600);
+  await loadApp();
+  await check('Rename is kept after reload', () => ({ ok: names().includes('Renamed Face') && !names().includes('Imported Face'), detail: names().join(', ') }));
+  await A.openTypeface('selftest-import');
+  let clicked = 0; const origClick = W.HTMLAnchorElement.prototype.click;
+  W.HTMLAnchorElement.prototype.click = function () { if (this.download) clicked = this.download; return origClick.call(this); };
+  W.document.querySelector('#tfDownload').click();
+  await check('Download starts a .GLtypeface file', async () => { await until(() => clicked, 8000); return { ok: clicked === 'Renamed Face.GLtypeface', detail: `file: ${clicked || 'none'}` }; });
+  W.HTMLAnchorElement.prototype.click = origClick;
+  for (const id of ['selftest-import', A.Library.list.find(x => x.name === 'Test Face')?.id]) {
+    if (!id) continue; await A.openTypeface(id); W.document.querySelector('#tfDelete').click(); await sleep(600);
+  }
+  await loadApp();
+  await check('Deleted typefaces are gone after reload', () => ({ ok: names().length === 1 && names()[0] === 'Ransom Note', detail: names().join(', ') }));
+
+  // a project saved with the earlier Ransom Note (same name, different ID) uses the built-in
+  const proj = { format: 'glyphic-text', version: 1, name: 'Old project', canvas: A.Scene.canvas,
+    objects: [{ id: 'o1', type: 'box', x: 100, y: 100, rotation: 0, text: 'Hi', typeface: 'old-ransom-id' }],
+    background: { fill: 'light', opacity: 0.5, show: true, name: '' }, typefaces: [{ ...pkg, id: 'old-ransom-id', name: 'Ransom Note' }] };
+  await A.openProjectFile(new File([JSON.stringify(proj)], 'Old project.GLtext'), null, true);
+  await check('Older project with “Ransom Note” uses the built-in', () => ({ ok: A.Scene.objects[0]?.typeface === BUILTIN && names().length === 1, detail: `text uses ${A.Scene.objects[0]?.typeface}; list: ${names().join(', ')}` }));
+
+  const persisted = navigator.storage && navigator.storage.persisted ? await navigator.storage.persisted() : 'not supported';
+  const est = navigator.storage && navigator.storage.estimate ? await navigator.storage.estimate() : null;
+  report('Storage info (not a pass/fail check)', true, `persistent: ${persisted}; used ${est ? (est.usage / 1e6).toFixed(1) + ' MB of ' + (est.quota / 1e6).toFixed(0) + ' MB' : 'unknown'}`);
+} catch (e) { report('Test run', false, String(e && e.stack || e)); }
+
+const failed = results.filter(r => !r.ok).length;
+document.getElementById('summary').textContent = failed ? `${failed} check(s) failed` : 'All checks passed';
+const to = new URLSearchParams(location.search).get('report');   // optional: send results to a local collector
+if (to) fetch(to, { method: 'POST', body: JSON.stringify(results) }).catch(() => {});
+})();
+</script>
+</body>
+</html>
