@@ -1,4 +1,6 @@
 // Ransom Note typeface generator: draws each character as a scrap cut from a magazine.
+// Run it in the app page (served over http) with internet access: (0, eval)(source); await RN.make();
+// It saves through a small local helper that writes builtin/Ransom Note.GLtypeface.
 // Every image shares one canvas size and one baseline, so the app's "Keep original image sizes" mode keeps
 // each scrap's own size, height and tilt.
 window.RN = (() => {
@@ -10,21 +12,52 @@ const pick = a => a[Math.floor(rnd() * a.length)];
 const shuffle = a => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 const wpick = a => { let s = a.reduce((t, x) => t + x.w, 0) * rnd(); for (const x of a) { s -= x.w; if (s <= 0) return x; } return a[a.length - 1]; };
 
-// [family, weight, italic, flags]  caps = capitals only, sym = has good symbols, wide = very wide
+// Open-licensed fonts only (SIL Open Font License or Apache 2.0, loaded from Google Fonts while generating).
+// The typeface ships as pictures of letters, never as font files.
+// [family, weight, italic, flags]  sym = has a full, good-looking set of symbols, wide = very wide.
+// Fonts whose lowercase is drawn as capitals are found automatically and used for capitals only.
 const FONTS = [
-  ['Impact', 400, 0, 'sym'], ['Arial Black', 900, 0, 'sym'], ['Times New Roman', 700, 0, 'sym'], ['Times New Roman', 400, 1, 'sym'],
-  ['Georgia', 700, 0, 'sym'], ['Georgia', 400, 1, ''], ['Bodoni MT Black', 400, 0, 'sym'], ['Bodoni MT', 700, 1, ''],
-  ['Bodoni MT Poster Compressed', 400, 0, ''], ['Cooper Black', 400, 0, 'sym'], ['Rockwell Extra Bold', 400, 0, 'sym'], ['Rockwell', 400, 0, 'sym'],
-  ['Franklin Gothic Heavy', 400, 0, 'sym'], ['Franklin Gothic Demi Cond', 400, 0, ''], ['Haettenschweiler', 400, 0, ''], ['Britannic Bold', 400, 0, ''],
-  ['Bernard MT Condensed', 400, 0, ''], ['Elephant', 400, 0, ''], ['Broadway', 400, 0, ''], ['Gill Sans Ultra Bold', 400, 0, ''],
-  ['Century Gothic', 700, 0, 'sym'], ['Eras Bold ITC', 400, 0, ''], ['Tw Cen MT Condensed Extra Bold', 400, 0, ''], ['Berlin Sans FB Demi', 700, 0, ''],
-  ['Baskerville Old Face', 400, 0, ''], ['Bookman Old Style', 700, 0, 'sym'], ['Century Schoolbook', 700, 0, 'sym'], ['Modern No. 20', 400, 0, ''],
-  ['Garamond', 700, 1, ''], ['Palatino Linotype', 700, 0, 'sym'], ['Goudy Old Style', 700, 0, ''], ['Californian FB', 700, 0, ''],
-  ['Arial', 700, 0, 'sym'], ['Verdana', 700, 0, 'sym'], ['Trebuchet MS', 700, 1, 'sym'], ['Gill Sans MT', 700, 0, 'sym'], ['Segoe UI Black', 900, 0, 'sym'],
-  ['Courier New', 700, 0, 'sym'], ['Lucida Sans Typewriter', 400, 0, 'sym'], ['Playbill', 400, 0, ''], ['Poor Richard', 400, 0, ''],
-  ['Stencil', 400, 0, 'caps'], ['Algerian', 400, 0, 'caps'], ['Showcard Gothic', 400, 0, 'caps'], ['Copperplate Gothic Bold', 400, 0, 'caps'],
-  ['Castellar', 400, 0, 'caps'], ['Wide Latin', 400, 0, 'wide'], ['Bauhaus 93', 400, 0, ''], ['Rockwell Condensed', 700, 0, '']
+  ['Anton', 400, 0, 'sym'], ['Archivo Black', 400, 0, 'sym'], ['Alfa Slab One', 400, 0, 'sym'], ['Abril Fatface', 400, 0, 'sym'],
+  ['Playfair Display', 900, 0, 'sym'], ['Playfair Display', 700, 1, 'sym'], ['Bodoni Moda', 800, 0, 'sym'], ['Bodoni Moda', 700, 1, ''],
+  ['DM Serif Display', 400, 0, ''], ['DM Serif Display', 400, 1, ''], ['Ultra', 400, 0, ''], ['Bowlby One', 400, 0, ''],
+  ['Shrikhand', 400, 0, ''], ['Titan One', 400, 0, ''], ['Chango', 400, 0, 'wide'], ['Righteous', 400, 0, ''],
+  ['Bungee', 400, 0, ''], ['Black Ops One', 400, 0, ''], ['Bebas Neue', 400, 0, ''], ['Staatliches', 400, 0, ''],
+  ['Rubik Mono One', 400, 0, 'wide'], ['Luckiest Guy', 400, 0, ''], ['Holtwood One SC', 400, 0, 'wide'], ['Oswald', 700, 0, 'sym'],
+  ['Fjalla One', 400, 0, ''], ['Teko', 600, 0, ''], ['Big Shoulders Display', 900, 0, ''], ['Passion One', 700, 0, ''],
+  ['Squada One', 400, 0, ''], ['Roboto Slab', 900, 0, 'sym'], ['Merriweather', 900, 0, 'sym'], ['Merriweather', 700, 1, ''],
+  ['Libre Baskerville', 700, 0, 'sym'], ['Libre Baskerville', 400, 1, ''], ['EB Garamond', 700, 1, ''], ['Cormorant Garamond', 700, 0, ''],
+  ['Lora', 700, 1, ''], ['Old Standard TT', 700, 0, ''], ['Bitter', 800, 0, 'sym'], ['Zilla Slab', 700, 0, 'sym'],
+  ['Fraunces', 900, 0, ''], ['Bree Serif', 400, 0, ''], ['Patua One', 400, 0, ''], ['Bevan', 400, 0, ''],
+  ['Rye', 400, 0, ''], ['Limelight', 400, 0, ''], ['Gravitas One', 400, 0, 'wide'], ['Courier Prime', 700, 0, 'sym'],
+  ['Special Elite', 400, 0, ''], ['Space Mono', 700, 0, 'sym'], ['Montserrat', 900, 0, 'sym'], ['Poppins', 900, 0, 'sym'],
+  ['Work Sans', 800, 1, ''], ['Rubik', 900, 0, 'sym'], ['Chivo', 900, 0, 'sym'], ['Libre Franklin', 900, 0, 'sym'],
+  ['Barlow Condensed', 800, 1, ''], ['Racing Sans One', 400, 0, ''], ['Graduate', 400, 0, ''], ['Stardos Stencil', 700, 0, '']
 ];
+let USE = FONTS;   // the fonts that actually loaded
+async function loadFonts() {
+  const fams = {};
+  for (const [f, w, i] of FONTS) (fams[f] = fams[f] || new Set()).add(`${i},${w}`);
+  await Promise.all(Object.entries(fams).map(([f, set]) => new Promise(res => {
+    const t = [...set].sort(), plain = t.length === 1 && t[0] === '0,400';
+    const spec = plain ? '' : ':ital,wght@' + t.join(';');
+    const l = document.createElement('link'); l.rel = 'stylesheet';
+    l.href = `https://fonts.googleapis.com/css2?family=${f.replace(/ /g, '+')}${spec}&display=block`;
+    l.onload = l.onerror = res; document.head.append(l);
+  })));
+  await Promise.all(FONTS.map(f => document.fonts.load(fontStr(f, 40), 'AaBb12@&').catch(() => {})));
+  const probe = 'AaBbGgQq0123@&%';
+  USE = FONTS.filter(f => {   // keep only fonts that really loaded (their width differs from the fallback)
+    const w = font => { mc.font = font; return mc.measureText(probe).width; };
+    const st = `${f[2] ? 'italic ' : ''}${f[1]} 40px`;
+    return w(`${st} "${f[0]}", monospace`) !== w(`${st} monospace`) || w(`${st} "${f[0]}", serif`) !== w(`${st} serif`);
+  }).map(f => {   // lowercase drawn as capitals → capitals only
+    mc.font = fontStr(f, 100);
+    const xh = mc.measureText('x').actualBoundingBoxAscent, XH = mc.measureText('X').actualBoundingBoxAscent;
+    return xh > XH * 0.88 ? [f[0], f[1], f[2], (f[3] ? f[3] + ' ' : '') + 'caps'] : f;
+  });
+  return { loaded: USE.length, of: FONTS.length, missing: FONTS.filter(f => !USE.some(u => u[0] === f[0] && u[1] === f[1] && u[2] === f[2])).map(f => f[0]),
+    capsOnly: USE.filter(f => / ?caps$/.test(f[3])).map(f => f[0]) };
+}
 const SCHEMES = [
   { w: 5, tex: 'paper', bg: ['#f4f1e8', '#efe9da', '#fbfaf6', '#ece6d3'], ink: ['#111111', '#1a1a1a', '#c8102e', '#1b2a6b'] },
   { w: 3, tex: 'gloss', bg: ['#ffffff', '#f8f8f6'], ink: ['#000000', '#d4145a', '#0057b8'] },
@@ -100,7 +133,7 @@ function draw(s, f, P, size, rot, jy, opt) {
     const pat = x.createPattern(pc, 'repeat'); pat.setTransform(new DOMMatrix().rotateSelf(R(10, 45))); x.fillStyle = pat; x.fillRect(bx0, by0, bw, bh);
   }
   if (opt.filler) {   // a sliver of the article's body text caught at the edge
-    const fs = Math.max(7, size * R(0.07, 0.1)); x.font = `${fs}px "${pick(['Times New Roman', 'Georgia', 'Arial', 'Garamond'])}"`;
+    const fs = Math.max(7, size * R(0.07, 0.1)); x.font = `${fs}px "${pick(['Libre Baskerville', 'Merriweather', 'Roboto Slab', 'Libre Franklin'])}", serif`;
     x.fillStyle = P.dark ? 'rgba(255,255,255,0.45)' : 'rgba(20,20,20,0.5)';
     const words = FILLER.split(' '), top = rnd() < 0.5, line = () => Array.from({ length: 12 }, () => pick(words)).join(' ');
     if (top) x.fillText(line(), bx0 - R(0, 30), by0 + fs * 0.45); else x.fillText(line(), bx0 - R(0, 30), by1 + fs * 0.55);
@@ -138,35 +171,70 @@ const UP = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'], LO = [...'abcdefghijklmnopqrstuvwx
 const SYM = { '!': 'exclaim', '@': 'at', '#': 'hash', '$': 'dollar', '%': 'percent', '&': 'ampersand', '*': 'asterisk', '(': 'lparen', ')': 'rparen',
   '-': 'hyphen', '=': 'equals', '+': 'plus', ':': 'colon', ',': 'comma', '.': 'period', '/': 'slash' };
 const LIGS = ['ll', 'th', 'er'];
+const has = (f, flag) => (f[3] || '').split(' ').includes(flag);
 async function scraps(seedVal = 20261123) {
   seed = seedVal;
-  await Promise.all(FONTS.map(f => document.fonts.load(fontStr(f, 40)).catch(() => {})));
   const out = [];
   const add = (ch, label, n, ok) => {
-    const fonts = shuffle(FONTS.filter(ok)), used = new Set();
+    const fonts = shuffle(USE.filter(ok)), used = new Set();
     for (let v = 0; v < n; v++) {
       let sc; do sc = wpick(SCHEMES); while (used.has(sc) && used.size < 3); used.add(sc);
-      out.push({ ch, alt: v ? v : null, label: label + (v ? `_alt${v}` : ''), canvas: scrap(ch, fonts[v], sc) });
+      out.push({ ch, alt: v ? v : null, label: label + (v ? `_alt${v}` : ''), font: fonts[v], canvas: scrap(ch, fonts[v], sc) });
     }
   };
-  for (const c of UP) add(c, `${c}_upper`, 3, f => f[3] !== 'x');
-  for (const c of LO) add(c, `${c}_lower`, 3, f => f[3] !== 'caps');
+  // typewriter l and I have slab feet and read as the digit 1
+  const clear = (ch, f) => !(/[lI]/.test(ch) && /^(Courier Prime|Space Mono|Special Elite)$/.test(f[0]));
+  for (const c of UP) add(c, `${c}_upper`, 3, f => clear(c, f));
+  for (const c of LO) add(c, `${c}_lower`, 3, f => !has(f, 'caps') && clear(c, f));
   for (const c of DG) add(c, c, 3, f => true);
-  for (const c in SYM) add(c, SYM[c], 1, f => f[3] === 'sym');
-  for (const l of LIGS) add(l, `lig_${l}_lower`, 2, f => f[3] !== 'caps' && f[3] !== 'wide');
+  for (const c in SYM) add(c, SYM[c], 1, f => has(f, 'sym'));
+  for (const l of LIGS) add(l, `lig_${l}_lower`, 2, f => !has(f, 'caps') && !has(f, 'wide') && clear(l, f));
   return out;
 }
-const toBlob = c => new Promise(r => c.toBlob(r, 'image/png'));
-async function build(seedVal) {
-  const list = await scraps(seedVal), entries = [];
-  for (const e of list) entries.push({ ch: e.ch, alt: e.alt, blob: await toBlob(e.canvas), name: e.label + '.png', lsb: 0.012, rsb: 0.012 });
-  const T = await hydrateTF({ id: uid(), name: 'Ransom Note', settings: { sizeMode: 'original' }, extras: [], entries });
-  return T;
+// Encoding a canvas with toBlob is throttled to about one per second in a hidden browser tab;
+// toDataURL is synchronous, so both the generator and the app's import use it while building.
+function fastToBlob() {
+  const orig = HTMLCanvasElement.prototype.toBlob;
+  HTMLCanvasElement.prototype.toBlob = function (cb, type, q) { const u = this.toDataURL(type, q); setTimeout(() => cb(dataURLBlob(u)), 0); };
+  return () => { HTMLCanvasElement.prototype.toBlob = orig; };
 }
-async function save(T) {
-  const pkg = await packTypeface(T), body = JSON.stringify(pkg);
-  const r = await fetch('http://localhost:8766/save?name=' + encodeURIComponent('Ransom Note.GLtypeface'), { method: 'POST', body });
-  return { status: await r.text(), bytes: body.length, glyphs: pkg.glyphs.length };
+function dataURLBlob(u) {
+  const [head, b64] = u.split(','), type = head.match(/data:([^;]+)/)[1], bin = atob(b64), a = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) a[i] = bin.charCodeAt(i);
+  return new Blob([a], { type });
+}
+async function toWebP(blob, quality = 0.9) {   // smaller files; keeps transparency
+  const bmp = await createImageBitmap(blob), c = document.createElement('canvas'); c.width = bmp.width; c.height = bmp.height;
+  c.getContext('2d').drawImage(bmp, 0, 0);
+  const u = c.toDataURL('image/webp', quality);
+  if (!u.startsWith('data:image/webp')) throw new Error('This browser cannot encode WebP');
+  return dataURLBlob(u);
+}
+const toURL = b => new Promise(r => { const f = new FileReader(); f.onload = () => r(f.result); f.readAsDataURL(b); });
+// Build the typeface with the app's own importer (it trims and measures every scrap),
+// convert the images to WebP, and save it as the app's built-in typeface.
+const BUILTIN_ID = 'builtin-ransom-note';
+async function make(seedVal) {
+  const restore = fastToBlob(), log = {};
+  try {
+    log.fonts = await loadFonts();
+    const list = await scraps(seedVal);
+    log.fontsUsed = [...new Set(list.map(e => e.font[0]))].sort();
+    const glyphs = list.map(e => ({ ch: e.ch, alt: e.alt, name: e.label + '.png', scale: 1, baseline: 0, lsb: 0.012, rsb: 0.012, optimized: false, data: e.canvas.toDataURL('image/png') }));
+    const raw = { format: 'glyphic-typeface', version: 1, id: BUILTIN_ID, name: 'Ransom Note', extras: [], glyphs,
+      settings: { sizeMode: 'original', xh: 0.68, asc: 1.0, desc: 0.28, bgMode: 'auto', keyMethod: 'flood', tol: 40, kernText: '' } };
+    const ok = window.confirm; window.confirm = () => true;
+    try { await GlyphicApp.importTypefaceFile(new File([JSON.stringify(raw)], 'Ransom Note.GLtypeface')); } finally { window.confirm = ok; }
+    const T = GlyphicApp.TF.get(BUILTIN_ID); if (!T) throw new Error('import failed');
+    let png = 0, webp = 0;
+    for (const g of [...Object.values(T.glyphs), ...Object.values(T.alts).flat()]) { png += g.blob.size; g.blob = await toWebP(g.blob); webp += g.blob.size; }
+    const pkg = await GlyphicApp.packTypeface(T); pkg.id = BUILTIN_ID; pkg.name = 'Ransom Note';
+    const body = JSON.stringify(pkg);
+    const r = await fetch('http://localhost:8766/save?name=' + encodeURIComponent('Ransom Note.GLtypeface'), { method: 'POST', body });
+    Object.assign(log, { saved: await r.text(), glyphs: pkg.glyphs.length, pngBytes: png, webpBytes: webp, fileBytes: body.length });
+    window._rnSheet = list;
+  } finally { restore(); }
+  return log;
 }
 function sheet(list, cols = 12, scale = 0.32) {   // contact sheet for checking the look
   const cw = W * scale, ch = H * scale, rows = Math.ceil(list.length / cols);
@@ -175,5 +243,5 @@ function sheet(list, cols = 12, scale = 0.32) {   // contact sheet for checking 
   list.forEach((e, i) => x.drawImage(e.canvas, (i % cols) * cw, Math.floor(i / cols) * ch, cw, ch));
   return c;
 }
-return { scraps, build, save, sheet, FONTS };
+return { loadFonts, scraps, make, sheet, FONTS };
 })();
