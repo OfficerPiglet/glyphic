@@ -569,6 +569,8 @@ async function hydrateTF(d) {
   promoteAlts(T);
   for (const t of d.tray || []) T.tray.push({ ...t, url: URL.createObjectURL(t.blob) });
   parseKern(T);
+  // hide the progress message, unless a folder sync, startup or another load still owns it (they clear it themselves)
+  if (entries.length > 10 && !Object.keys(tfLoading).length && !Folder.busy && !Startup.busy) setLoading(null);
   return T;
 }
 /* ================= typeface list = the linked Typefaces folder =================
