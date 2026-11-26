@@ -75,7 +75,10 @@ try {
   // a new typeface and an opened typeface file go into this browser
   W.__answer = 'Test Face'; W.document.querySelector('#tfNew').click();
   await check('New typeface is kept in this browser', async () => { await until(() => A.G.name === 'Test Face'); return { ok: A.Library.browser.some(x => x.name === 'Test Face'), detail: names().join(', ') }; });
-  const pkg = await (await fetch('../builtin/Ransom%20Note.GLtypeface')).json();
+  const pkg = await new Promise((res, rej) => {   // the built-in's data, to use as a typeface file
+    const s = document.createElement('script'); s.src = '../builtin/ransom-note.js';
+    s.onload = () => res(window.GlyphicBuiltins[BUILTIN]); s.onerror = rej; document.head.append(s);
+  });
   await A.importTypefaceFile(new File([JSON.stringify({ ...pkg, id: 'selftest-import', name: 'Imported Face' })], 'Imported Face.GLtypeface'));
   await check('Opened typeface file is kept in this browser', () => ({ ok: A.Library.browser.some(x => x.name === 'Imported Face') && A.G.count() === 81, detail: `${A.G.name}: ${A.G.count()} characters` }));
 

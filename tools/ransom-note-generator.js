@@ -1,6 +1,7 @@
 // Ransom Note typeface generator: draws each character as a scrap cut from a magazine.
 // Run it in the app page (served over http) with internet access: (0, eval)(source); await RN.make();
-// It saves through a small local helper that writes builtin/Ransom Note.GLtypeface.
+// It saves through a small local helper that writes builtin/ransom-note.js.
+// After regenerating, raise v for 'builtin-ransom-note' in BUILTINS in glyphic.html.
 // Every image shares one canvas size and one baseline, so the app's "Keep original image sizes" mode keeps
 // each scrap's own size, height and tilt.
 window.RN = (() => {
@@ -229,8 +230,11 @@ async function make(seedVal) {
     let png = 0, webp = 0;
     for (const g of [...Object.values(T.glyphs), ...Object.values(T.alts).flat()]) { png += g.blob.size; g.blob = await toWebP(g.blob); webp += g.blob.size; }
     const pkg = await GlyphicApp.packTypeface(T); pkg.id = BUILTIN_ID; pkg.name = 'Ransom Note';
-    const body = JSON.stringify(pkg);
-    const r = await fetch('http://localhost:8766/save?name=' + encodeURIComponent('Ransom Note.GLtypeface'), { method: 'POST', body });
+    // saved as a script so the app can load it even when opened straight from a file
+    const body = '// Built-in typeface for Glyphic, made by tools/ransom-note-generator.js.\n'
+      + '// It is a script (not a data file) so it also loads when the app is opened straight from a file.\n'
+      + `(window.GlyphicBuiltins = window.GlyphicBuiltins || {})['${BUILTIN_ID}'] = ${JSON.stringify(pkg)};\n`;
+    const r = await fetch('http://localhost:8766/save?name=ransom-note.js', { method: 'POST', body });
     Object.assign(log, { saved: await r.text(), glyphs: pkg.glyphs.length, pngBytes: png, webpBytes: webp, fileBytes: body.length });
     window._rnSheet = list;
   } finally { restore(); }

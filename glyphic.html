@@ -583,9 +583,9 @@ const Startup = { busy: true };
 const Folder = { handle: null, index: {}, busy: false, needsPermission: false, activeId: null };   // index: file name -> { id, name, lastModified, size, cached }
 Library.session = [];   // typefaces used for this session only (from a project, when you chose not to keep them)
 Library.browser = [];   // [{ id, name }] typefaces kept in this browser's storage
-// Built-in typefaces ship next to the app. A page opened straight from a file can't fetch them, so they only appear
-// when the app is served over http(s). Raise v whenever a built-in file changes, so browsers fetch the new one.
-const BUILTINS = /^https?:$/.test(location.protocol) ? [{ id: 'builtin-ransom-note', name: 'Ransom Note', url: 'builtin/Ransom%20Note.GLtypeface', v: 1 }] : [];
+// Built-in typefaces ship next to the app as scripts, because a page opened straight from a file may load scripts
+// but not fetch data files. Raise v whenever a built-in file changes, so browsers load the new one.
+const BUILTINS = [{ id: 'builtin-ransom-note', name: 'Ransom Note', script: 'builtin/ransom-note.js', v: 1 }];
 const builtinOf = id => BUILTINS.find(b => b.id === id && !b.failed);
 const isBuiltin = id => BUILTINS.some(b => b.id === id);
 const folderSupported = () => !!window.showDirectoryPicker;
@@ -606,11 +606,21 @@ function rebuildList() {
   const browser = [...Library.browser].sort((a, b) => a.name.localeCompare(b.name)), seen = new Set();
   Library.list = [...builtins, ...files, ...browser, ...Library.session].filter(x => !seen.has(x.id) && seen.add(x.id));
 }
-// fetch a built-in typeface and keep a copy in the browser (marked with its version)
+// a built-in's script stores its typeface in window.GlyphicBuiltins[id]
+function loadBuiltinScript(b) {
+  return new Promise((res, rej) => {
+    const s = document.createElement('script');
+    s.src = `${b.script}?v=${b.v}`;
+    s.onload = () => { s.remove(); const pkg = (window.GlyphicBuiltins || {})[b.id]; pkg ? res(pkg) : rej(new Error(`${b.script} has no typeface`)); };
+    s.onerror = () => { s.remove(); rej(new Error(`Could not load ${b.script}`)); };
+    document.head.append(s);
+  });
+}
+// load a built-in typeface and keep a copy in the browser (marked with its version)
 async function loadBuiltin(b, quiet) {
   try {
-    const r = await fetch(b.url); if (!r.ok) throw new Error(`HTTP ${r.status}`);
-    const pkg = await r.json();
+    const pkg = await loadBuiltinScript(b);
+    delete window.GlyphicBuiltins[b.id];   // the copy in the browser's storage is used from now on
     const T = await unpackTypeface(pkg, b.id, b.name); T._needsSave = false;
     await DB.set('tf:' + b.id, { ...serializeTF(T), builtinV: b.v });
     return T;
