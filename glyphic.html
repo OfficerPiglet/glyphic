@@ -627,7 +627,7 @@ function loadBuiltinScript(b) {
 // "Save for offline use" downloads the app as one file, with the built-in typefaces put inside the page.
 // It's shown only on the website: a saved copy already is one, and a page opened from a file can't read itself.
 async function saveOffline() {
-  const read = async url => { const r = await fetch(url); if (!r.ok) throw new Error(`${url}: ${r.status}`); return r.text(); };
+  const read = async url => { const r = await fetch(url, { cache: 'no-cache' }); if (!r.ok) throw new Error(`${url}: ${r.status}`); return r.text(); };   // no-cache: never save an outdated stored copy
   const [page, ...scripts] = await Promise.all([read(location.pathname), ...BUILTINS.map(b => read(`${b.script}?v=${b.v}`))]);
   const spot = '<!-- built-in typefaces go here in an offline copy -->', at = page.indexOf(spot);   // the first one is in the page, not in this code
   if (at < 0) throw new Error('No place for the typefaces in the page');
