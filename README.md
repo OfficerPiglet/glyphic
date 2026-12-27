@@ -1,3 +1,5 @@
+<img src="logo/glyphic-logo.png" alt="Glyphic" width="480">
+
 # Glyphic
 
 Type with pictures. Glyphic turns a set of letter images into a typeface you can type with, for posters, signs and graphics.
