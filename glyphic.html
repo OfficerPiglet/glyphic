@@ -35,6 +35,9 @@ textarea{width:100%;resize:vertical}
 header{grid-column:1/3;display:flex;align-items:center;gap:6px;padding:7px 12px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
 header h1{font-size:15px;margin:0 10px 0 0;line-height:0}
 header h1 img{display:block}
+.offline{color:var(--accent);font-size:12px;text-decoration:none;white-space:nowrap;margin-right:6px;border-radius:4px}
+.offline:hover{text-decoration:underline}
+.offline:focus-visible{outline:2px solid var(--sky);outline-offset:2px}
 .sep{width:1px;height:22px;background:var(--line);margin:0 4px}
 .grow{flex:1}
 .badge{display:inline-block;background:var(--field);border-radius:9px;padding:0 6px;margin-left:5px;font-size:11px;color:var(--muted)}
@@ -122,6 +125,8 @@ aside h3:first-child{margin-top:4px}
     <button id="bRedo" title="Redo (Ctrl+Y)">↷</button>
     <button id="bFit" title="Fit canvas in view">Fit</button>
     <div class="grow"></div>
+    <!-- shown only on the website; see saveOffline -->
+    <a class="offline" id="offlineLink" href="glyphic.html" download="glyphic.html" title="Saves the app as one file, with Ransom Note built in. Open it any time, even with no internet. Your own projects and typefaces aren't included." hidden>Save for offline use</a>
     <select id="exportScale" title="Export scale"><option value="1">1×</option><option value="2">2×</option><option value="4">4×</option></select>
     <button id="bExport" class="primary">Export PNG</button>
   </header>
@@ -240,6 +245,7 @@ aside h3:first-child{margin-top:4px}
 <div id="toast"></div>
 <div id="dropOverlay">Drop letter images to import them as glyphs</div>
 
+<!-- built-in typefaces go here in an offline copy -->
 <script>
 (() => {
 'use strict';
@@ -609,6 +615,7 @@ function rebuildList() {
 }
 // a built-in's script stores its typeface in window.GlyphicBuiltins[id]
 function loadBuiltinScript(b) {
+  const inPage = (window.GlyphicBuiltins || {})[b.id]; if (inPage) return Promise.resolve(inPage);   // an offline copy has it inside
   return new Promise((res, rej) => {
     const s = document.createElement('script');
     s.src = `${b.script}?v=${b.v}`;
@@ -617,6 +624,25 @@ function loadBuiltinScript(b) {
     document.head.append(s);
   });
 }
+// "Save for offline use" downloads the app as one file, with the built-in typefaces put inside the page.
+// It's shown only on the website: a saved copy already is one, and a page opened from a file can't read itself.
+async function saveOffline() {
+  const read = async url => { const r = await fetch(url); if (!r.ok) throw new Error(`${url}: ${r.status}`); return r.text(); };
+  const [page, ...scripts] = await Promise.all([read(location.pathname), ...BUILTINS.map(b => read(`${b.script}?v=${b.v}`))]);
+  const spot = '<!-- built-in typefaces go here in an offline copy -->', at = page.indexOf(spot);   // the first one is in the page, not in this code
+  if (at < 0) throw new Error('No place for the typefaces in the page');
+  const inside = scripts.map(s => `<script>\n${s.replace(/<\/script/gi, '<\\/script')}\n<\/script>`).join('\n');
+  const u = URL.createObjectURL(new Blob([page.slice(0, at), inside, page.slice(at + spot.length)], { type: 'text/html' }));
+  const a = el('a', { href: u, download: 'glyphic.html' }); document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(u), 60000);
+}
+if (/^https?:$/.test(location.protocol)) $('#offlineLink').hidden = false;
+$('#offlineLink').onclick = async e => {
+  e.preventDefault(); const a = e.currentTarget; if (a.dataset.busy) return; a.dataset.busy = '1';
+  try { await saveOffline(); toast('Saved Glyphic as one file. Open it any time, even with no internet.'); }
+  catch (err) { console.warn(err); toast('Could not save the offline copy. Check your internet connection and try again.'); }
+  delete a.dataset.busy;
+};
 // load a built-in typeface and keep a copy in the browser (marked with its version)
 async function loadBuiltin(b, quiet) {
   try {

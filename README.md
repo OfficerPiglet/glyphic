@@ -4,7 +4,7 @@
 
 Type with pictures. Glyphic turns a set of letter images into a typeface you can type with, for posters, signs and graphics.
 
-**Use it:** open `glyphic.html` in a browser (online, or downloaded and opened from your computer). It works offline and nothing is uploaded: your typefaces and projects stay on your device.
+**Use it:** https://officerpiglet.github.io/glyphic/ in any modern browser. To use it without internet, click **Save for offline use** there: it downloads the app as one file, with Ransom Note inside. Nothing is uploaded: your typefaces and projects stay on your device.
 
 ## What it does
 
